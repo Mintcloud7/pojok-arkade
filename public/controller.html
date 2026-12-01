@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>POJOK ARKADE | Kontroler HP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@600;700;800&display=swap">
+  <link rel="stylesheet" href="/css/controller.css">
+  <script type="module" src="/js/controller.js"></script>
+</head>
+<body class="ctrl-body" data-slot="-1" data-layout="join">
+  <!-- Peringatan putar HP ke landscape (hanya muncul saat game aktif di mode portrait via CSS) -->
+  <div id="rotate-overlay" class="rotate-overlay" role="alertdialog" aria-modal="true" aria-labelledby="rotate-heading">
+    <div class="rotate-card">
+      <svg class="rotate-icon" viewBox="0 0 64 64" width="60" height="60" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+        <rect x="20" y="8" width="24" height="44" rx="4"></rect>
+        <circle cx="32" cy="45" r="2"></circle>
+        <path d="M50 18a18 18 0 0 1 4 14m-4-14l4 2m-4-2l-2 4"></path>
+      </svg>
+      <h2 id="rotate-heading" class="rotate-title">Putar HP ke Mode Landscape</h2>
+      <p class="rotate-desc">Miringkan HP mendatar agar tombol kontrol bisa ditekan bersamaan dengan nyaman.</p>
+    </div>
+  </div>
+
+  <main class="ctrl-shell">
+    <div id="conn-banner" class="conn-banner" role="status" aria-live="polite" hidden>
+      <span id="conn-text">Menghubungkan...</span>
+      <button type="button" id="btn-retry-ws" class="btn btn-util btn-sm" hidden>Sambung Ulang</button>
+    </div>
+
+    <!-- Layout 1: Masuk Ruangan -->
+    <section id="view-join" class="ctrl-view" aria-labelledby="join-title">
+      <div class="card join-card">
+        <header class="join-header">
+          <h1 id="join-title" class="brand-title">POJOK ARKADE</h1>
+          <p class="muted-text">Masuk sekali untuk bermain semua game di layar utama.</p>
+        </header>
+
+        <form id="join-form" class="join-form" novalidate>
+          <div class="field-group">
+            <label for="input-room" class="field-label">Kode Ruangan (4 Digit)</label>
+            <input
+              id="input-room"
+              name="roomCode"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              maxlength="4"
+              class="ctrl-input code-input"
+              placeholder="0000"
+              required
+            >
+          </div>
+
+          <div class="field-group">
+            <label for="input-name" class="field-label">Nama Pemain (maksimal 14 huruf)</label>
+            <input
+              id="input-name"
+              name="playerName"
+              type="text"
+              maxlength="14"
+              autocomplete="nickname"
+              class="ctrl-input"
+              placeholder="Ketik namamu"
+              required
+            >
+          </div>
+
+          <p id="join-error" class="form-error" role="alert" hidden></p>
+
+          <button type="submit" id="btn-join" class="btn btn-primary btn-block" disabled>
+            Gabung ke Ruangan
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Header Ringkas Setelah Bergabung -->
+    <header id="player-bar" class="player-bar" hidden>
+      <div class="player-bar-id">
+        <span id="bar-slot" class="slot-pill">P1</span>
+        <span id="bar-name" class="bar-name">Pemain</span>
+        <span id="bar-host" class="host-pill" hidden>KAPTEN</span>
+      </div>
+      <div class="player-bar-tools">
+        <span id="bar-score" class="bar-score">0 pts</span>
+        <button type="button" id="btn-fullscreen" class="btn btn-util btn-sm" hidden>Layar Penuh</button>
+        <button type="button" id="btn-pad-pause" class="btn btn-util btn-sm" hidden>Jeda</button>
+      </div>
+    </header>
+
+    <!-- Layout 2: Ruang Tunggu Lobby -->
+    <section id="view-lobby" class="ctrl-view" aria-labelledby="lobby-ctrl-title" hidden>
+      <div class="card center-card">
+        <h2 id="lobby-ctrl-title" class="view-title">Sudah Masuk Ruangan</h2>
+        <p id="lobby-ctrl-sub" class="muted-text">Identitas dan warnamu aktif untuk seluruh sesi.</p>
+        <p id="lobby-ctrl-count" class="accent-stat">1 / 4 Pemain</p>
+        <div class="stack-actions">
+          <button type="button" id="btn-ctrl-open-menu" class="btn btn-primary btn-block" hidden>
+            Buka Menu Game
+          </button>
+          <button type="button" id="btn-ctrl-leave" class="btn btn-ghost btn-block">
+            Ganti Nama / Keluar
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Layout 3: Menu Pemilihan Game (Carousel Kapten / Live Preview Non-Kapten) -->
+    <section id="view-menu" class="ctrl-view ctrl-menu-view" aria-labelledby="menu-ctrl-title" hidden>
+      <div id="menu-host-box" class="menu-host-box" hidden>
+        <div class="menu-ctrl-head">
+          <h2 id="menu-ctrl-title" class="view-title">Pilih Game</h2>
+          <p id="menu-host-sub" class="muted-text">Kamu adalah KAPTEN. Ketuk game yang ingin dimainkan lalu tekan PILIH (atau ketuk lagi kartunya).</p>
+        </div>
+
+        <div id="menu-game-list" class="ctrl-menu-list" role="radiogroup" aria-label="Daftar game"></div>
+
+        <div class="menu-ctrl-foot">
+          <p id="menu-select-reason" class="muted-text"></p>
+          <button type="button" id="btn-menu-pick" class="btn btn-primary btn-block btn-lg">
+            PILIH
+          </button>
+          <button type="button" id="btn-menu-leave" class="btn btn-ghost btn-block">
+            Ganti Nama / Keluar
+          </button>
+        </div>
+      </div>
+
+      <div id="menu-guest-box" class="card center-card" hidden>
+        <h2 class="view-title">Kapten sedang memilih...</h2>
+        <p id="guest-host-name" class="muted-text">Menunggu kapten memilih game.</p>
+        <div id="guest-preview-card" class="guest-preview-card"></div>
+        <div class="stack-actions">
+          <button type="button" id="btn-guest-leave" class="btn btn-ghost btn-block">
+            Ganti Nama / Keluar
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Layout 4: Pra-Game (SIAP) -->
+    <section id="view-siap" class="ctrl-view" aria-labelledby="siap-title" hidden>
+      <div class="card center-card">
+        <span id="siap-kicker" class="kicker-label">PERSIAPAN GAME</span>
+        <h2 id="siap-title" class="view-title">NEON ARENA</h2>
+        <p id="siap-controls" class="muted-text"></p>
+        <p id="siap-rules" class="muted-text"></p>
+
+        <div id="siap-rounds-box" class="rounds-box" hidden>
+          <span class="field-label">Pengaturan Ronde (Kapten)</span>
+          <div class="rounds-row">
+            <button type="button" id="btn-siap-r1" class="btn btn-choice" aria-pressed="true">1 Ronde (75 dtk)</button>
+            <button type="button" id="btn-siap-r3" class="btn btn-choice" aria-pressed="false">3 Ronde (60 dtk)</button>
+          </div>
+        </div>
+
+        <div id="siap-track-box" class="rounds-box" hidden>
+          <span class="field-label">Pilih Lintasan Balapan (Kapten)</span>
+          <div id="siap-track-grid" class="ctrl-track-grid" role="radiogroup" aria-label="Pilih lintasan"></div>
+        </div>
+        <p id="siap-track-guest-note" class="muted-text" hidden></p>
+
+        <div id="siap-bots-box" class="rounds-box" hidden>
+          <span class="field-label">Lawan Bot (Kapten)</span>
+          <div id="siap-bots-row" class="rounds-row" role="radiogroup" aria-label="Pilih jumlah lawan Bot"></div>
+        </div>
+        <p id="siap-bots-guest-note" class="muted-text" hidden></p>
+
+        <div id="siap-level-box" class="rounds-box" hidden>
+          <div id="siap-bt-roles" class="siap-bt-roles"></div>
+          <div class="bt-pair-btn-row">
+            <button id="btn-siap-swap-roles" class="btn btn-secondary btn-compact" type="button">Tukar Bara &amp; Tirta</button>
+            <button id="btn-siap-repick" class="btn btn-ghost btn-compact" type="button" hidden>Pilih Ulang</button>
+          </div>
+          <span class="field-label">Pilih Level Kuil (Kapten)</span>
+          <div id="siap-chapter-tabs" class="ctrl-chapter-tabs" role="tablist" aria-label="Babak Bara dan Tirta"></div>
+          <div id="siap-chapter-meta" class="ctrl-chapter-meta"></div>
+          <div id="siap-level-grid" class="ctrl-level-grid" role="radiogroup" aria-label="Pilih level Bara dan Tirta"></div>
+        </div>
+        <p id="siap-bt-guest-note" class="muted-text" hidden></p>
+
+        <p id="siap-status" class="accent-stat">0 / 2 Pemain Siap</p>
+
+        <div class="stack-actions">
+          <button type="button" id="btn-ready-toggle" class="btn btn-primary btn-block btn-lg" aria-pressed="false">
+            SIAP
+          </button>
+          <button type="button" id="btn-host-force-start" class="btn btn-secondary btn-block" hidden>
+            Mulai Sekarang (Paksa Mulai)
+          </button>
+          <button type="button" id="btn-host-change-game" class="btn btn-ghost btn-block" hidden>
+            Pilih Game Lain
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Layout 5: Kontroler NEON ARENA -->
+    <section id="view-arena" class="ctrl-view ctrl-pad" aria-label="Kontroler NEON ARENA" hidden>
+      <div class="arena-telemetry">
+        <div id="arena-lives" class="arena-lives" aria-label="Nyawa 3 dari 3"></div>
+        <span id="arena-score" class="arena-stat">0 PTS</span>
+        <span id="arena-round" class="arena-stat">R1/1</span>
+        <span id="arena-buff" class="buff-pill" hidden>PERISAI</span>
+      </div>
+
+      <div id="pad-surface" class="pad-surface">
+        <div id="arena-respawn" class="respawn-overlay" role="status" aria-live="polite" hidden>
+          <div class="respawn-card">
+            <span class="respawn-kicker">KAPAL HANCUR</span>
+            <strong id="arena-respawn-sec" class="respawn-sec">3.0s</strong>
+            <span class="muted-text">Menunggu hidup kembali...</span>
+          </div>
+        </div>
+
+        <div id="joystick-zone" class="joystick-zone" aria-label="Joystick gerak">
+          <div id="joystick-base" class="joystick-base">
+            <span class="joy-tick joy-n" aria-hidden="true"></span>
+            <span class="joy-tick joy-s" aria-hidden="true"></span>
+            <span class="joy-tick joy-w" aria-hidden="true"></span>
+            <span class="joy-tick joy-e" aria-hidden="true"></span>
+            <div id="joystick-knob" class="joystick-knob"></div>
+          </div>
+          <span class="zone-hint">GERAK</span>
+        </div>
+
+        <div class="action-zone" aria-label="Tombol aksi">
+          <button type="button" id="btn-dash" class="pad-circle-btn btn-dash" aria-label="Dash">
+            <svg class="dash-ring" viewBox="0 0 100 100" aria-hidden="true">
+              <circle class="dash-ring-bg" cx="50" cy="50" r="44"></circle>
+              <circle id="dash-ring-fill" class="dash-ring-fill" cx="50" cy="50" r="44"></circle>
+            </svg>
+            <span class="circle-label">DASH</span>
+            <span id="dash-sub" class="circle-sub">SIAP</span>
+          </button>
+
+          <button type="button" id="btn-fire" class="pad-circle-btn btn-fire" aria-label="Tembak">
+            <span class="circle-label">TEMBAK</span>
+            <span class="circle-sub">TAHAN</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Layout 6: Kontroler NEON DRIFT -->
+    <section id="view-drift" class="ctrl-view ctrl-pad" aria-label="Kontroler NEON DRIFT" hidden>
+      <div class="drift-telemetry">
+        <div class="drift-stats">
+          <span id="drift-pos" class="drift-pos">1ST</span>
+          <span id="drift-lap" class="arena-stat">LAP 1/3</span>
+          <div class="drift-nitro-wrap">
+            <span class="drift-nitro-label">NITRO</span>
+            <div class="drift-nitro-bar" aria-label="Meter nitro">
+              <div id="drift-nitro-fill" class="drift-nitro-fill"></div>
+            </div>
+          </div>
+        </div>
+        <div class="drift-tools">
+          <span id="drift-shield-tag" class="buff-pill" hidden>PERISAI</span>
+          <span id="drift-overdrive-tag" class="buff-pill buff-overdrive" hidden>OVERDRIVE</span>
+          <button type="button" id="btn-drift-mode" class="btn btn-util btn-sm">Mode: Sentuh</button>
+        </div>
+      </div>
+
+      <div id="drift-pad-surface" class="drift-pad-surface">
+        <div id="drift-touch-cluster" class="drift-steer-cluster">
+          <button type="button" id="btn-drift-left" class="drift-btn drift-btn-steer" data-drift-ctrl="left" aria-label="Belok kiri">
+            <span>KIRI</span>
+            <small>Belok kiri</small>
+          </button>
+          <button type="button" id="btn-drift-right" class="drift-btn drift-btn-steer" data-drift-ctrl="right" aria-label="Belok kanan">
+            <span>KANAN</span>
+            <small>Belok kanan</small>
+          </button>
+        </div>
+
+        <div id="drift-slide-cluster" class="drift-slide-panel" role="slider" aria-label="Setir geser kiri kanan" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" hidden>
+          <div class="drift-slide-head">
+            <span>KIRI</span>
+            <span id="drift-slide-label" class="drift-slide-readout">SETIR SLIDE (LURUS)</span>
+            <span>KANAN</span>
+          </div>
+          <div id="drift-slide-track" class="drift-slide-track" aria-hidden="true">
+            <div class="drift-slide-rail">
+              <div class="drift-slide-center"></div>
+              <div id="drift-slide-fill-left" class="drift-slide-fill drift-slide-fill-left"></div>
+              <div id="drift-slide-fill-right" class="drift-slide-fill drift-slide-fill-right"></div>
+            </div>
+            <div id="drift-slide-knob" class="drift-slide-knob">
+              <span class="drift-knob-arrows">&lsaquo; &rsaquo;</span>
+            </div>
+          </div>
+          <p class="drift-slide-hint">Geser jempol kiri/kanan. Lepas untuk lurus.</p>
+        </div>
+
+        <div class="drift-right-grid">
+          <button type="button" id="btn-drift-action" class="drift-btn drift-btn-drift" data-drift-ctrl="drift" aria-label="Rem dan drift">
+            <span>DRIFT</span>
+            <small>Tahan tikungan</small>
+          </button>
+          <button type="button" id="btn-drift-nitro" class="drift-btn drift-btn-nitro" data-drift-ctrl="nitro" aria-label="Aktifkan nitro">
+            <span>NITRO</span>
+            <small id="drift-nitro-sub">Isi lewat drift</small>
+          </button>
+          <button type="button" id="btn-drift-item" class="drift-btn drift-btn-item" data-drift-ctrl="item" aria-label="Gunakan power-up item" disabled>
+            <span id="drift-item-label">ITEM: KOSONG</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Layout 2B: Pilih 2 Pemain (Khusus Bara & Tirta, Kapten) -->
+    <section id="view-pick-pair" class="ctrl-view" aria-labelledby="pick-pair-ctrl-title" hidden>
+      <div class="card-panel">
+        <span class="badge-tag">KOOPERATIF 2 PEMAIN</span>
+        <h2 id="pick-pair-ctrl-title">Pilih 2 Pemain</h2>
+        <p id="pick-pair-ctrl-sub" class="muted-text">Ketuk 2 pemain untuk memainkan Bara &amp; Tirta. Lainnya otomatis menjadi penyemangat.</p>
+
+        <div id="ctrl-pick-pair-list" class="ctrl-pick-pair-list" role="group" aria-label="Pilih 2 pemain Bara dan Tirta"></div>
+
+        <div class="bt-pair-btn-row">
+          <button id="btn-ctrl-pair-swap" class="btn btn-secondary btn-block" type="button">Tukar Bara &amp; Tirta</button>
+          <button id="btn-ctrl-pair-confirm" class="btn btn-primary btn-block btn-lg" type="button">Konfirmasi 2 Pemain</button>
+          <button id="btn-ctrl-pair-back" class="btn btn-ghost btn-block" type="button">Kembali ke Menu</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Layout 5: BARA & TIRTA Platformer -->
+    <section id="view-platformer" class="ctrl-view ctrl-game-view bt-layout" aria-label="Kontroler Bara dan Tirta" hidden>
+      <header class="ctrl-hud-strip bt-hud-strip">
+        <span id="bt-role-pill" class="hud-pill bt-role-pill">BARA</span>
+        <span id="bt-ctrl-level" class="hud-stat">Lv.1</span>
+        <span id="bt-ctrl-gems" class="hud-stat">0/0 Permata</span>
+        <div class="bt-strip-btns">
+          <button id="btn-bt-restart" class="btn-hud-mini bt-restart-btn" type="button">Ulang</button>
+          <button id="btn-bt-pause" class="btn-hud-mini" type="button">Jeda</button>
+        </div>
+      </header>
+
+      <div id="bt-pad-surface" class="bt-pad-surface" role="group" aria-label="Tombol aksi dan arah Bara dan Tirta">
+        <div id="bt-dpad-zone" class="bt-dpad-zone" role="group" aria-label="Arah gerak kiri dan kanan">
+          <button id="btn-bt-left" class="bt-dir-btn" type="button" aria-label="Gerak ke kiri">
+            <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+              <path d="M23 7L10 18L23 29" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="bt-btn-label">KIRI</span>
+          </button>
+          <button id="btn-bt-right" class="bt-dir-btn" type="button" aria-label="Gerak ke kanan">
+            <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+              <path d="M13 7L26 18L13 29" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="bt-btn-label">KANAN</span>
+          </button>
+        </div>
+
+        <div class="bt-action-zone" role="group" aria-label="Aksi tuas dan lompat">
+          <button id="btn-bt-action" class="bt-act-btn" type="button" aria-label="Aksi tarik tuas">
+            <svg width="30" height="30" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <path d="M9 24H23M16 24L22 9" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" />
+              <circle cx="22.5" cy="8.5" r="3" fill="currentColor" />
+            </svg>
+            <span class="bt-btn-label">AKSI</span>
+          </button>
+          <button id="btn-bt-jump" class="bt-jump-btn" type="button" aria-label="Lompat">
+            <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+              <path d="M18 28V9M18 9L9 18M18 9L27 18" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="bt-btn-label">LOMPAT</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Layout 5B: RANTAI BERSAMA (Chained Together) -->
+    <section id="view-chained" class="ctrl-view ctrl-game-view ch-layout" aria-label="Kontroler Rantai Bersama" hidden>
+      <header class="ctrl-hud-strip ch-hud-strip">
+        <span id="ch-player-pill" class="hud-pill ch-player-pill">P1</span>
+        <span id="ch-ctrl-alt" class="hud-stat">0m / 116m</span>
+        <span id="ch-ctrl-status" class="hud-stat">Pos 0/3</span>
+        <button id="btn-ch-pause" class="btn-hud-mini" type="button">Jeda</button>
+      </header>
+
+      <div id="ch-pad-surface" class="ch-pad-surface" role="group" aria-label="Tombol arah, pegang, dan lompat Rantai Bersama">
+        <div id="ch-dpad-zone" class="ch-dpad-zone" role="group" aria-label="Arah gerak kiri dan kanan">
+          <button id="btn-ch-left" class="ch-dir-btn" type="button" aria-label="Gerak ke kiri">
+            <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+              <path d="M23 7L10 18L23 29" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="bt-btn-label">KIRI</span>
+          </button>
+          <button id="btn-ch-right" class="ch-dir-btn" type="button" aria-label="Gerak ke kanan">
+            <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+              <path d="M13 7L26 18L13 29" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="bt-btn-label">KANAN</span>
+          </button>
+        </div>
+
+        <div class="ch-action-zone" role="group" aria-label="Aksi pegang dan lompat">
+          <button id="btn-ch-grab" class="ch-grab-btn" type="button" aria-label="Pegang tepi atau dinding">
+            <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <path d="M10 17V9a2 2 0 1 1 4 0v5m0-6V7a2 2 0 1 1 4 0v7m0-5V8a2 2 0 1 1 4 0v10c0 5-3.2 8-7.5 8-3.5 0-6-2-7.5-5.5L6.5 16a2 2 0 0 1 3.5-1.5Z" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="bt-btn-label">PEGANG</span>
+          </button>
+          <button id="btn-ch-jump" class="ch-jump-btn" type="button" aria-label="Lompat">
+            <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+              <path d="M18 28V9M18 9L9 18M18 9L27 18" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="bt-btn-label">LOMPAT</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Layout 6: PENYEMANGAT (Penonton Bara & Tirta saat >2 pemain) -->
+    <section id="view-cheer" class="ctrl-view" aria-labelledby="cheer-title" hidden>
+      <div class="card-panel cheer-panel">
+        <span class="badge-tag">MODE PENYEMANGAT</span>
+        <h2 id="cheer-title">Dukung Bara &amp; Tirta</h2>
+        <p id="cheer-sub" class="muted-text">Ketuk tombol di bawah untuk menerbangkan sorakan ke layar utama.</p>
+
+        <div id="cheer-grid" class="cheer-grid" role="group" aria-label="Tombol reaksi penyemangat">
+          <button class="cheer-btn" type="button" data-cheer-emoji="👏">
+            <span class="cheer-emoji" aria-hidden="true">👏</span>
+            <span class="cheer-label">Tepuk Tangan</span>
+          </button>
+          <button class="cheer-btn" type="button" data-cheer-emoji="🔥">
+            <span class="cheer-emoji" aria-hidden="true">🔥</span>
+            <span class="cheer-label">Ayo Bara</span>
+          </button>
+          <button class="cheer-btn" type="button" data-cheer-emoji="💧">
+            <span class="cheer-emoji" aria-hidden="true">💧</span>
+            <span class="cheer-label">Ayo Tirta</span>
+          </button>
+          <button class="cheer-btn" type="button" data-cheer-emoji="😱">
+            <span class="cheer-emoji" aria-hidden="true">😱</span>
+            <span class="cheer-label">Hati-Hati</span>
+          </button>
+        </div>
+
+        <p id="cheer-status" class="muted-text">Giliran bermain akan berputar di ronde berikutnya.</p>
+      </div>
+    </section>
+
+    <!-- Layout 7: Menunggu & Hasil Pertandingan -->
+    <section id="view-wait" class="ctrl-view" aria-labelledby="wait-title" hidden>
+      <div class="card center-card">
+        <span id="wait-kicker" class="kicker-label">MENUNGGU</span>
+        <h2 id="wait-title" class="view-title">Menunggu Permainan</h2>
+        <p id="wait-desc" class="muted-text"></p>
+        <p id="wait-points" class="accent-stat" hidden></p>
+        <div class="stack-actions">
+          <button type="button" id="btn-res-again" class="btn btn-primary btn-block" hidden>
+            MAIN LAGI
+          </button>
+          <button type="button" id="btn-res-menu" class="btn btn-secondary btn-block" hidden>
+            PILIH GAME LAIN
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Modal Jeda di Kontroler -->
+    <div id="modal-ctrl-pause" class="ctrl-modal" role="dialog" aria-modal="true" aria-labelledby="ctrl-pause-title" hidden>
+      <div class="card modal-card">
+        <h2 id="ctrl-pause-title" class="view-title">Permainan Dijeda</h2>
+        <p id="ctrl-pause-desc" class="muted-text">Permainan berhenti sementara.</p>
+        <div class="stack-actions">
+          <button type="button" id="btn-ctrl-resume" class="btn btn-primary btn-block">LANJUTKAN</button>
+          <button type="button" id="btn-ctrl-quit-menu" class="btn btn-danger btn-block" hidden>
+            KEMBALI KE MENU
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

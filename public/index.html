@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>POJOK ARKADE | Hub Game Multiplayer Lokal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@600;700;800&display=swap">
+  <link rel="stylesheet" href="/css/hub.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <script defer src="/vendor/matter/matter.min.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three/build/three.module.js",
+        "three/addons/": "/vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module" src="/js/hub.js"></script>
+</head>
+<body class="hub-body" data-scene="lobby">
+  <div class="hub-backdrop" aria-hidden="true">
+    <div class="bg-layer bg-layer-far"></div>
+    <div class="bg-layer bg-layer-mid"></div>
+    <div class="bg-layer bg-layer-warm"></div>
+    <canvas id="ambient-canvas" class="ambient-canvas"></canvas>
+  </div>
+
+  <header class="hub-topbar">
+    <div class="topbar-left">
+      <div class="hub-brand">
+        <span class="brand-emblem" aria-hidden="true"></span>
+        <span class="brand-name">POJOK ARKADE</span>
+      </div>
+      <span id="ws-chip" class="status-chip" data-state="loading">Menghubungkan...</span>
+      <span id="room-chip" class="room-chip">KODE: ----</span>
+      <span id="perf-chip" class="perf-chip" hidden>Kualitas: Sedang</span>
+    </div>
+
+    <nav class="topbar-actions" aria-label="Kontrol Hub">
+      <button type="button" id="btn-open-qr" class="btn btn-util">QR Gabung</button>
+      <button type="button" id="btn-scoreboard" class="btn btn-util">Papan Skor</button>
+      <button type="button" id="btn-motion" class="btn btn-util" aria-pressed="false">Gerak: Aktif</button>
+      <button type="button" id="btn-mute" class="btn btn-util" aria-pressed="false">Suara: Aktif</button>
+      <button type="button" id="btn-top-pause" class="btn btn-util" hidden>Jeda</button>
+    </nav>
+  </header>
+
+  <main class="hub-stage">
+    <!-- Adegan 1: Layar Awal / Lobby -->
+    <section id="scene-lobby" class="hub-scene is-active" aria-labelledby="lobby-heading">
+      <div class="lobby-wrap">
+        <div class="marquee-board">
+          <div class="marquee-bulbs" aria-hidden="true">
+            <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+            <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+            <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+            <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+          </div>
+          <h1 id="lobby-heading" class="marquee-title">POJOK ARKADE</h1>
+          <p class="marquee-sub">Pindai QR dari browser HP untuk bergabung sekali, lalu mainkan semua game bersama di layar ini.</p>
+          <div class="marquee-bulbs marquee-bulbs-bottom" aria-hidden="true">
+            <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+            <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+            <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+            <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+          </div>
+        </div>
+
+        <div class="lobby-qr-hero">
+          <section class="panel qr-panel qr-hero-panel" aria-labelledby="qr-heading">
+            <div class="qr-card-inner">
+              <div id="lobby-qr" class="qr-frame" aria-live="polite">
+                <div class="qr-fallback">Menyiapkan QR...</div>
+              </div>
+              <div class="qr-details">
+                <h2 id="qr-heading" class="panel-title">Pindai QR untuk Mulai</h2>
+                <p id="lobby-hint" class="panel-note">Pemain pertama yang masuk otomatis menjadi KAPTEN dan langsung menuju menu pemilihan game.</p>
+                <div class="room-code-block">
+                  <span class="room-code-label">Kode Ruangan</span>
+                  <strong id="lobby-room-code" class="room-code-value">----</strong>
+                </div>
+                <code id="lobby-url" class="url-readout">Mendeteksi IP lokal...</code>
+                <div id="ip-picker-wrap" class="ip-picker" hidden>
+                  <label for="ip-select" class="field-label">Pilih alamat IP jaringan</label>
+                  <select id="ip-select" class="hub-select"></select>
+                </div>
+              </div>
+            </div>
+            <ul id="lobby-slots" class="lobby-slots lobby-slots-offline" aria-live="polite" hidden></ul>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- Adegan 2: Menu Pemilihan Game -->
+    <section id="scene-menu" class="hub-scene" aria-labelledby="menu-heading" hidden>
+      <div class="menu-wrap">
+        <div class="menu-header">
+          <div>
+            <h2 id="menu-heading" class="scene-title">Pilih Game Malam Ini</h2>
+            <p id="menu-host-hint" class="panel-note">Kapten menggeser kartu di HP untuk memilih game.</p>
+          </div>
+          <aside id="menu-qr-dock" class="menu-qr-dock" aria-label="Kode QR bergabung untuk pemain lain">
+            <div id="menu-qr" class="qr-frame qr-frame-menu" aria-live="polite">
+              <div class="qr-fallback">QR...</div>
+            </div>
+            <div class="menu-qr-meta">
+              <span id="menu-qr-badge" class="menu-qr-badge">GABUNG (1/4)</span>
+              <div class="menu-qr-code-row">
+                <span class="menu-qr-code-label">Kode</span>
+                <strong id="menu-room-code" class="menu-qr-code">----</strong>
+              </div>
+              <code id="menu-qr-url" class="menu-qr-url">Mendeteksi IP...</code>
+              <span id="menu-qr-note" class="menu-qr-note">Pindai QR dari HP lain untuk ikut bermain.</span>
+            </div>
+          </aside>
+        </div>
+        <div id="menu-grid" class="menu-grid" role="list"></div>
+      </div>
+    </section>
+
+    <!-- Adegan 2B: Pilih 2 Pemain (Khusus Bara & Tirta saat >2 pemain) -->
+    <section id="scene-pick-pair" class="hub-scene" aria-labelledby="pick-pair-title" hidden>
+      <div class="pick-pair-panel">
+        <div class="pick-pair-head">
+          <span class="badge-tag">KOOPERATIF 2 PEMAIN</span>
+          <h2 id="pick-pair-title">Pilih 2 Pemain Bara &amp; Tirta</h2>
+          <p id="pick-pair-summary" class="muted-text">Kapten memilih tepat 2 pemain. Pemain lain otomatis menjadi penyemangat.</p>
+        </div>
+
+        <div id="pick-pair-list" class="pick-pair-list" role="group" aria-label="Daftar kandidat pemain Bara dan Tirta"></div>
+
+        <div class="pick-pair-actions">
+          <button id="btn-pair-swap" class="btn-secondary" type="button">Tukar Bara &amp; Tirta</button>
+          <button id="btn-pair-confirm" class="btn-primary" type="button">Lanjut ke Pra-Game</button>
+          <button id="btn-pair-back" class="btn-ghost" type="button">Kembali ke Menu</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Adegan 3: Pra-Game (Cara Main & Status Siap) -->
+    <section id="scene-pregame" class="hub-scene" aria-labelledby="pregame-title" hidden>
+      <div class="pregame-wrap">
+        <div class="panel pregame-info">
+          <div id="pregame-art" class="pregame-art"></div>
+          <h2 id="pregame-title" class="scene-title">NEON ARENA</h2>
+          <p id="pregame-subtitle" class="panel-note"></p>
+          <dl class="pregame-specs">
+            <div class="spec-row">
+              <dt>Aturan Ronde</dt>
+              <dd id="pregame-rules"></dd>
+            </div>
+            <div class="spec-row">
+              <dt>Kontrol HP</dt>
+              <dd id="pregame-controls"></dd>
+            </div>
+          </dl>
+          <div id="pregame-rounds-wrap" class="rounds-picker">
+            <span class="field-label">Durasi Pertandingan (Kapten)</span>
+            <div class="rounds-btns">
+              <button type="button" id="btn-rounds-1" class="btn btn-choice" aria-pressed="true">1 Ronde (75 dtk)</button>
+              <button type="button" id="btn-rounds-3" class="btn btn-choice" aria-pressed="false">3 Ronde (60 dtk)</button>
+            </div>
+          </div>
+          <div id="pregame-track-wrap" class="track-picker" hidden>
+            <span class="field-label">Pilih Lintasan Balapan (Kapten)</span>
+            <div id="pregame-track-grid" class="pregame-track-grid" role="radiogroup" aria-label="Pilihan lintasan NEON DRIFT"></div>
+          </div>
+
+          <div id="pregame-bots-wrap" class="rounds-picker" hidden>
+            <span id="pregame-bots-label" class="field-label">Lawan Bot (Kapten)</span>
+            <div id="pregame-bots-btns" class="rounds-btns" role="radiogroup" aria-label="Jumlah lawan Bot"></div>
+          </div>
+
+          <div id="pregame-level-wrap" class="level-picker" hidden>
+            <div id="pregame-pair-roles" class="pair-role-banner"></div>
+            <div class="pair-role-controls">
+              <button id="btn-pregame-swap-roles" class="btn-secondary btn-compact" type="button">Tukar Bara &amp; Tirta</button>
+              <button id="btn-pregame-repick" class="btn-ghost btn-compact" type="button" hidden>Pilih Ulang Pemain</button>
+            </div>
+            <span class="field-label">Pilih Level Kuil (Kapten)</span>
+            <div id="pregame-chapter-tabs" class="hub-chapter-tabs" role="tablist" aria-label="Babak BARA &amp; TIRTA"></div>
+            <div id="pregame-chapter-meta" class="hub-chapter-meta"></div>
+            <div id="pregame-level-grid" class="pregame-level-grid" role="radiogroup" aria-label="Pilihan level BARA &amp; TIRTA"></div>
+          </div>
+        </div>
+
+        <div class="panel pregame-ready-box">
+          <div class="panel-head">
+            <h3 class="panel-title">Kesiapan Pemain</h3>
+            <span id="pregame-counter" class="panel-counter">0 / 0 Siap</span>
+          </div>
+          <ul id="pregame-ready-list" class="ready-list" aria-live="polite"></ul>
+          <div class="pregame-actions">
+            <button type="button" id="btn-force-start" class="btn btn-primary">Mulai Sekarang</button>
+            <button type="button" id="btn-pregame-back" class="btn btn-secondary">Kembali ke Menu</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Adegan 4: Layar Game Aktif -->
+    <section id="scene-game" class="hub-scene hub-scene-game" aria-label="Area Game Aktif" hidden>
+      <div id="game-canvas-host" class="game-canvas-host"></div>
+      <div id="game-hud-host" class="game-hud-host"></div>
+      <div id="cheer-layer" class="cheer-layer" aria-hidden="true"></div>
+
+      <div id="overlay-pause" class="stage-modal" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+        <div class="modal-box">
+          <h2 id="pause-title" class="panel-title">Permainan Dijeda</h2>
+          <p id="pause-detail" class="panel-note">Semua aksi dan waktu berhenti sementara.</p>
+          <div class="modal-actions">
+            <button type="button" id="btn-pause-resume" class="btn btn-primary">Lanjutkan</button>
+            <button type="button" id="btn-pause-menu" class="btn btn-secondary">Kembali ke Menu</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="overlay-disconnect" class="stage-modal" role="alertdialog" aria-modal="true" aria-labelledby="disconnect-title" hidden>
+        <div class="modal-box">
+          <h2 id="disconnect-title" class="panel-title">Menunggu Pemain Tersambung Kembali</h2>
+          <p id="disconnect-detail" class="panel-note">Salah satu pemain terputus saat permainan berjalan.</p>
+          <div class="disconnect-reconnect-box">
+            <div id="disconnect-qr" class="qr-frame qr-frame-sm"></div>
+            <div>
+              <span class="room-code-label">Kode Ruangan</span>
+              <strong id="disconnect-room-code" class="room-code-value">----</strong>
+              <p class="panel-note">Buka ulang tab kontroler di HP yang terputus untuk langsung masuk ke slot semula.</p>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button type="button" id="btn-disconnect-continue" class="btn btn-primary">Lanjut Tanpa Pemain Offline</button>
+            <button type="button" id="btn-disconnect-menu" class="btn btn-secondary">Kembali ke Menu</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Adegan 5: Layar Hasil -->
+    <section id="scene-result" class="hub-scene" aria-labelledby="result-headline" hidden>
+      <div class="panel result-panel">
+        <span id="result-game-name" class="result-kicker">NEON ARENA</span>
+        <h2 id="result-headline" class="scene-title">Hasil Pertandingan</h2>
+        <div class="table-wrap">
+          <table class="hub-table">
+            <thead>
+              <tr>
+                <th scope="col">Peringkat</th>
+                <th scope="col">Pemain</th>
+                <th scope="col">Hasil Game</th>
+                <th scope="col">Poin Sesi</th>
+                <th scope="col">Total Malam Ini</th>
+              </tr>
+            </thead>
+            <tbody id="result-table-body"></tbody>
+          </table>
+        </div>
+        <div class="result-actions">
+          <button type="button" id="btn-result-again" class="btn btn-primary">Main Lagi</button>
+          <button type="button" id="btn-result-menu" class="btn btn-secondary">Pilih Game Lain</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="hub-footer" aria-label="Strip pemain sesi">
+    <div id="player-strip" class="player-strip"></div>
+  </footer>
+
+  <!-- Modal Papan Skor Malam Ini -->
+  <div id="modal-scoreboard" class="stage-modal" role="dialog" aria-modal="true" aria-labelledby="scoreboard-title" hidden>
+    <div class="modal-box modal-wide">
+      <div class="panel-head">
+        <h2 id="scoreboard-title" class="panel-title">Papan Skor Malam Ini</h2>
+        <button type="button" id="btn-close-scoreboard" class="btn btn-util">Tutup</button>
+      </div>
+      <p id="scoreboard-empty" class="panel-note">Belum ada pemain yang masuk atau mengumpulkan poin malam ini.</p>
+      <div class="table-wrap">
+        <table class="hub-table">
+          <thead>
+            <tr>
+              <th scope="col">Posisi</th>
+              <th scope="col">Pemain</th>
+              <th scope="col">Menang Game</th>
+              <th scope="col">Total Poin</th>
+            </tr>
+          </thead>
+          <tbody id="scoreboard-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal QR Gabung Cepat -->
+  <div id="modal-qr" class="stage-modal" role="dialog" aria-modal="true" aria-labelledby="modal-qr-title" hidden>
+    <div class="modal-box">
+      <div class="panel-head">
+        <h2 id="modal-qr-title" class="panel-title">Gabung ke Ruangan</h2>
+        <button type="button" id="btn-close-qr" class="btn btn-util">Tutup</button>
+      </div>
+      <div class="disconnect-reconnect-box">
+        <div id="modal-qr-box" class="qr-frame qr-frame-sm"></div>
+        <div>
+          <span class="room-code-label">Kode Ruangan</span>
+          <strong id="modal-room-code" class="room-code-value">----</strong>
+          <code id="modal-qr-url" class="url-readout"></code>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

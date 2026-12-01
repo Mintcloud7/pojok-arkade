@@ -1,0 +1,2428 @@
+const STORAGE_ID_KEY = 'pojok_arkade_player_id';
+const STORAGE_NAME_KEY = 'pojok_arkade_player_name';
+const STORAGE_DRIFT_MODE_KEY = 'pojok_arkade_drift_mode';
+const INPUT_MIN_INTERVAL_MS = 20; // maks ~50 Hz untuk input analog
+const JOYSTICK_DEADZONE = 0.12;
+const DASH_RING_CIRCUMFERENCE = 276.46;
+
+function storageGet(store, key) {
+  try {
+    return store.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function storageSet(store, key, value) {
+  try {
+    store.setItem(key, value);
+  } catch {
+    // Abaikan jika browser membatasi storage.
+  }
+}
+
+function generateId() {
+  if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(12);
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// Gunakan ID persisten dari localStorage untuk reconnect HP; cegah bentrok jika diuji di beberapa tab sekaligus.
+function resolvePlayerId() {
+  const params = new URLSearchParams(window.location.search);
+  const tabParam = (params.get('p') || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 12);
+  if (tabParam) {
+    const key = `${STORAGE_ID_KEY}_${tabParam}`;
+    let id = storageGet(localStorage, key);
+    if (!id) {
+      id = generateId();
+      storageSet(localStorage, key, id);
+    }
+    return Promise.resolve(id);
+  }
+
+  const sessionExisting = storageGet(sessionStorage, STORAGE_ID_KEY);
+  if (sessionExisting) {
+    registerTabPresence(sessionExisting);
+    return Promise.resolve(sessionExisting);
+  }
+
+  let stored = storageGet(localStorage, STORAGE_ID_KEY);
+  if (!stored) {
+    stored = generateId();
+    storageSet(localStorage, STORAGE_ID_KEY, stored);
+    storageSet(sessionStorage, STORAGE_ID_KEY, stored);
+    registerTabPresence(stored);
+    return Promise.resolve(stored);
+  }
+
+  if (typeof BroadcastChannel !== 'function') {
+    storageSet(sessionStorage, STORAGE_ID_KEY, stored);
+    return Promise.resolve(stored);
+  }
+
+  return new Promise((resolve) => {
+    const ch = new BroadcastChannel('pojok_arkade_ctrl_presence');
+    let claimed = false;
+    const onMsg = (ev) => {
+      if (ev.data && ev.data.type === 'in_use' && ev.data.id === stored) {
+        claimed = true;
+      }
+    };
+    ch.addEventListener('message', onMsg);
+    ch.postMessage({ type: 'who_has', id: stored });
+    window.setTimeout(() => {
+      ch.removeEventListener('message', onMsg);
+      ch.close();
+      const chosen = claimed ? generateId() : stored;
+      storageSet(sessionStorage, STORAGE_ID_KEY, chosen);
+      registerTabPresence(chosen);
+      resolve(chosen);
+    }, 60);
+  });
+}
+
+function registerTabPresence(id) {
+  if (typeof BroadcastChannel !== 'function') return;
+  const ch = new BroadcastChannel('pojok_arkade_ctrl_presence');
+  ch.addEventListener('message', (ev) => {
+    if (ev.data && ev.data.type === 'who_has' && ev.data.id === id) {
+      ch.postMessage({ type: 'in_use', id });
+    }
+  });
+}
+
+const dom = {
+  body: document.body,
+  connBanner: document.getElementById('conn-banner'),
+  connText: document.getElementById('conn-text'),
+  btnRetryWs: document.getElementById('btn-retry-ws'),
+
+  viewJoin: document.getElementById('view-join'),
+  joinForm: document.getElementById('join-form'),
+  inputRoom: document.getElementById('input-room'),
+  inputName: document.getElementById('input-name'),
+  joinError: document.getElementById('join-error'),
+  btnJoin: document.getElementById('btn-join'),
+
+  playerBar: document.getElementById('player-bar'),
+  barSlot: document.getElementById('bar-slot'),
+  barName: document.getElementById('bar-name'),
+  barHost: document.getElementById('bar-host'),
+  barScore: document.getElementById('bar-score'),
+  btnFullscreen: document.getElementById('btn-fullscreen'),
+  btnPadPause: document.getElementById('btn-pad-pause'),
+
+  viewLobby: document.getElementById('view-lobby'),
+  lobbyCtrlSub: document.getElementById('lobby-ctrl-sub'),
+  lobbyCtrlCount: document.getElementById('lobby-ctrl-count'),
+  btnCtrlOpenMenu: document.getElementById('btn-ctrl-open-menu'),
+  btnCtrlLeave: document.getElementById('btn-ctrl-leave'),
+
+  viewMenu: document.getElementById('view-menu'),
+  menuHostBox: document.getElementById('menu-host-box'),
+  menuGuestBox: document.getElementById('menu-guest-box'),
+  menuGameList: document.getElementById('menu-game-list'),
+  menuSelectReason: document.getElementById('menu-select-reason'),
+  btnMenuPick: document.getElementById('btn-menu-pick'),
+  btnMenuLeave: document.getElementById('btn-menu-leave'),
+  guestHostName: document.getElementById('guest-host-name'),
+  guestPreviewCard: document.getElementById('guest-preview-card'),
+  btnGuestLeave: document.getElementById('btn-guest-leave'),
+
+  viewSiap: document.getElementById('view-siap'),
+  siapTitle: document.getElementById('siap-title'),
+  siapControls: document.getElementById('siap-controls'),
+  siapRules: document.getElementById('siap-rules'),
+  siapRoundsBox: document.getElementById('siap-rounds-box'),
+  btnSiapR1: document.getElementById('btn-siap-r1'),
+  btnSiapR3: document.getElementById('btn-siap-r3'),
+  siapTrackBox: document.getElementById('siap-track-box'),
+  siapTrackGrid: document.getElementById('siap-track-grid'),
+  siapTrackGuestNote: document.getElementById('siap-track-guest-note'),
+  siapBotsBox: document.getElementById('siap-bots-box'),
+  siapBotsRow: document.getElementById('siap-bots-row'),
+  siapBotsGuestNote: document.getElementById('siap-bots-guest-note'),
+  siapStatus: document.getElementById('siap-status'),
+  btnReadyToggle: document.getElementById('btn-ready-toggle'),
+  btnHostForceStart: document.getElementById('btn-host-force-start'),
+  btnHostChangeGame: document.getElementById('btn-host-change-game'),
+
+  viewArena: document.getElementById('view-arena'),
+  arenaLives: document.getElementById('arena-lives'),
+  arenaScore: document.getElementById('arena-score'),
+  arenaRound: document.getElementById('arena-round'),
+  arenaBuff: document.getElementById('arena-buff'),
+  padSurface: document.getElementById('pad-surface'),
+  arenaRespawn: document.getElementById('arena-respawn'),
+  arenaRespawnSec: document.getElementById('arena-respawn-sec'),
+  joystickZone: document.getElementById('joystick-zone'),
+  joystickBase: document.getElementById('joystick-base'),
+  joystickKnob: document.getElementById('joystick-knob'),
+  btnDash: document.getElementById('btn-dash'),
+  dashRingFill: document.getElementById('dash-ring-fill'),
+  dashSub: document.getElementById('dash-sub'),
+  btnFire: document.getElementById('btn-fire'),
+
+  viewDrift: document.getElementById('view-drift'),
+  driftPos: document.getElementById('drift-pos'),
+  driftLap: document.getElementById('drift-lap'),
+  driftNitroFill: document.getElementById('drift-nitro-fill'),
+  driftShieldTag: document.getElementById('drift-shield-tag'),
+  driftOverdriveTag: document.getElementById('drift-overdrive-tag'),
+  btnDriftMode: document.getElementById('btn-drift-mode'),
+  driftPadSurface: document.getElementById('drift-pad-surface'),
+  driftTouchCluster: document.getElementById('drift-touch-cluster'),
+  driftSlideCluster: document.getElementById('drift-slide-cluster'),
+  driftSlideLabel: document.getElementById('drift-slide-label'),
+  driftSlideTrack: document.getElementById('drift-slide-track'),
+  driftSlideFillLeft: document.getElementById('drift-slide-fill-left'),
+  driftSlideFillRight: document.getElementById('drift-slide-fill-right'),
+  driftSlideKnob: document.getElementById('drift-slide-knob'),
+  btnDriftLeft: document.getElementById('btn-drift-left'),
+  btnDriftRight: document.getElementById('btn-drift-right'),
+  btnDriftAction: document.getElementById('btn-drift-action'),
+  btnDriftNitro: document.getElementById('btn-drift-nitro'),
+  driftNitroSub: document.getElementById('drift-nitro-sub'),
+  btnDriftItem: document.getElementById('btn-drift-item'),
+  driftItemLabel: document.getElementById('drift-item-label'),
+
+  siapLevelBox: document.getElementById('siap-level-box'),
+  siapBtRoles: document.getElementById('siap-bt-roles'),
+  btnSiapSwapRoles: document.getElementById('btn-siap-swap-roles'),
+  btnSiapRepick: document.getElementById('btn-siap-repick'),
+  siapChapterTabs: document.getElementById('siap-chapter-tabs'),
+  siapChapterMeta: document.getElementById('siap-chapter-meta'),
+  siapLevelGrid: document.getElementById('siap-level-grid'),
+  siapBtGuestNote: document.getElementById('siap-bt-guest-note'),
+  viewPickPair: document.getElementById('view-pick-pair'),
+  pickPairCtrlSub: document.getElementById('pick-pair-ctrl-sub'),
+  ctrlPickPairList: document.getElementById('ctrl-pick-pair-list'),
+  btnCtrlPairSwap: document.getElementById('btn-ctrl-pair-swap'),
+  btnCtrlPairConfirm: document.getElementById('btn-ctrl-pair-confirm'),
+  btnCtrlPairBack: document.getElementById('btn-ctrl-pair-back'),
+  viewPlatformer: document.getElementById('view-platformer'),
+  btRolePill: document.getElementById('bt-role-pill'),
+  btCtrlLevel: document.getElementById('bt-ctrl-level'),
+  btCtrlGems: document.getElementById('bt-ctrl-gems'),
+  btnBtRestart: document.getElementById('btn-bt-restart'),
+  btnBtPause: document.getElementById('btn-bt-pause'),
+  btPadSurface: document.getElementById('bt-pad-surface'),
+  btDpadZone: document.getElementById('bt-dpad-zone'),
+  btnBtLeft: document.getElementById('btn-bt-left'),
+  btnBtRight: document.getElementById('btn-bt-right'),
+  btnBtAction: document.getElementById('btn-bt-action'),
+  btnBtJump: document.getElementById('btn-bt-jump'),
+  viewChained: document.getElementById('view-chained'),
+  chPlayerPill: document.getElementById('ch-player-pill'),
+  chCtrlAlt: document.getElementById('ch-ctrl-alt'),
+  chCtrlStatus: document.getElementById('ch-ctrl-status'),
+  btnChPause: document.getElementById('btn-ch-pause'),
+  chPadSurface: document.getElementById('ch-pad-surface'),
+  chDpadZone: document.getElementById('ch-dpad-zone'),
+  btnChLeft: document.getElementById('btn-ch-left'),
+  btnChRight: document.getElementById('btn-ch-right'),
+  btnChGrab: document.getElementById('btn-ch-grab'),
+  btnChJump: document.getElementById('btn-ch-jump'),
+  viewCheer: document.getElementById('view-cheer'),
+  cheerSub: document.getElementById('cheer-sub'),
+  cheerGrid: document.getElementById('cheer-grid'),
+  cheerStatus: document.getElementById('cheer-status'),
+  viewWait: document.getElementById('view-wait'),
+  waitKicker: document.getElementById('wait-kicker'),
+  waitTitle: document.getElementById('wait-title'),
+  waitDesc: document.getElementById('wait-desc'),
+  waitPoints: document.getElementById('wait-points'),
+  btnResAgain: document.getElementById('btn-res-again'),
+  btnResMenu: document.getElementById('btn-res-menu'),
+
+  modalCtrlPause: document.getElementById('modal-ctrl-pause'),
+  ctrlPauseDesc: document.getElementById('ctrl-pause-desc'),
+  btnCtrlResume: document.getElementById('btn-ctrl-resume'),
+  btnCtrlQuitMenu: document.getElementById('btn-ctrl-quit-menu')
+};
+
+const params = new URLSearchParams(window.location.search);
+const queryRoom = (params.get('room') || '').replace(/\D/g, '').slice(0, 4);
+if (queryRoom) {
+  dom.inputRoom.value = queryRoom;
+}
+const savedName = storageGet(localStorage, STORAGE_NAME_KEY);
+if (savedName) {
+  dom.inputName.value = savedName;
+}
+
+const ctrl = {
+  playerId: null,
+  connected: false,
+  joined: false,
+  roomCode: queryRoom,
+  self: null,
+  session: null,
+  layout: 'join',
+  gameState: null,
+  carouselIndex: 0,
+  lastServerHighlightIdx: -1,
+  suppressCarouselSync: false,
+  quitArmed: false,
+  quitTimer: null,
+  driftMode: storageGet(localStorage, STORAGE_DRIFT_MODE_KEY) === 'slide' ? 'slide' : 'touch',
+  driftHeldItem: null,
+  driftNitro: 0,
+  driftNitroReady: false,
+  driftNitroActive: false,
+  lastTrackSig: '',
+  lastBotsSig: '',
+  btRole: 'bara',
+  btActiveChapter: 1,
+  lastSyncedBtLevelIdx: -1,
+  lastBtLevelSig: '',
+  lastCheerAt: 0,
+  btRestartArmedUntil: 0,
+  btRestartTimer: null
+};
+
+const inputState = {
+  x: 0,
+  y: 0,
+  f: false,
+  d: false,
+  lastSentX: 0,
+  lastSentY: 0,
+  lastSentF: false,
+  lastSentD: false,
+  lastSentTime: 0,
+  pendingTimer: null
+};
+
+let ws = null;
+let reconnectTimer = null;
+let reconnectDelayMs = 1000;
+let wakeLockSentinel = null;
+
+function sendWs(payload) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(payload));
+  }
+}
+
+function triggerHaptic(pattern) {
+  if (typeof navigator.vibrate !== 'function') return;
+  try {
+    navigator.vibrate(pattern);
+  } catch {
+    // Abaikan jika browser membatasi getaran.
+  }
+}
+
+function handleGameHaptic(kind) {
+  if (kind === 'shoot') triggerHaptic(14);
+  else if (kind === 'dash') triggerHaptic([18, 22, 26]);
+  else if (kind === 'powerup' || kind === 'respawn') triggerHaptic([22, 26, 40]);
+  else if (kind === 'hit') triggerHaptic([60, 35, 90]);
+  else if (kind === 'die') triggerHaptic([110, 40, 110, 40, 200]);
+  else if (kind === 'collision') triggerHaptic([45, 30, 35]);
+  else if (kind === 'nitro') triggerHaptic([30, 20, 75]);
+  else if (kind === 'finish') triggerHaptic([80, 40, 80, 40, 140]);
+  else if (kind === 'oil') triggerHaptic([25, 25, 25, 25, 30]);
+  else if (kind === 'countdown') triggerHaptic([60]);
+  else if (kind === 'jump') triggerHaptic(18);
+  else if (kind === 'gem') triggerHaptic([24, 22, 32]);
+  else if (kind === 'death') triggerHaptic([90, 40, 120]);
+  else if (kind === 'win') triggerHaptic([40, 30, 40, 30, 80]);
+}
+
+async function requestWakeLock() {
+  if (!('wakeLock' in navigator) || !navigator.wakeLock) return;
+  if (wakeLockSentinel && !wakeLockSentinel.released) return;
+  try {
+    wakeLockSentinel = await navigator.wakeLock.request('screen');
+  } catch {
+    // Wake Lock dapat ditolak pada halaman HTTP non-localhost di sebagian browser HP.
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && ctrl.joined) {
+    requestWakeLock();
+  }
+});
+
+// Tampilkan tombol Layar Penuh hanya bila browser mendukung Fullscreen API.
+const fsTarget = document.documentElement;
+const supportsFullscreen = Boolean(fsTarget.requestFullscreen || fsTarget.webkitRequestFullscreen);
+function syncFullscreenBtn() {
+  if (!supportsFullscreen || !ctrl.joined) {
+    dom.btnFullscreen.hidden = true;
+    return;
+  }
+  dom.btnFullscreen.hidden = false;
+  const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  dom.btnFullscreen.textContent = active ? 'Keluar Penuh' : 'Layar Penuh';
+}
+
+dom.btnFullscreen.addEventListener('click', async () => {
+  try {
+    const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    if (active) {
+      if (document.exitFullscreen) await document.exitFullscreen();
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+    } else {
+      if (fsTarget.requestFullscreen) await fsTarget.requestFullscreen();
+      else if (fsTarget.webkitRequestFullscreen) fsTarget.webkitRequestFullscreen();
+    }
+  } catch {
+    // Abaikan jika browser menolak mode fullscreen.
+  }
+  syncFullscreenBtn();
+});
+document.addEventListener('fullscreenchange', syncFullscreenBtn);
+
+function setConnBanner(visible, text = '', showRetry = false) {
+  dom.connBanner.hidden = !visible;
+  dom.connText.textContent = text;
+  dom.btnRetryWs.hidden = !showRetry;
+}
+
+function setJoinError(msg) {
+  dom.joinError.textContent = msg || '';
+  dom.joinError.hidden = !msg;
+}
+
+function resetQuitConfirmation() {
+  if (ctrl.quitTimer) {
+    clearTimeout(ctrl.quitTimer);
+    ctrl.quitTimer = null;
+  }
+  ctrl.quitArmed = false;
+  dom.btnCtrlQuitMenu.textContent = 'KEMBALI KE MENU';
+  dom.btnCtrlQuitMenu.classList.remove('is-armed');
+}
+
+function renderActiveView() {
+  dom.viewJoin.hidden = ctrl.joined;
+  dom.playerBar.hidden = !ctrl.joined;
+  dom.viewLobby.hidden = true;
+  dom.viewMenu.hidden = true;
+  dom.viewPickPair.hidden = true;
+  dom.viewSiap.hidden = true;
+  dom.viewArena.hidden = true;
+  dom.viewDrift.hidden = true;
+  dom.viewPlatformer.hidden = true;
+  if (dom.viewChained) dom.viewChained.hidden = true;
+  dom.viewCheer.hidden = true;
+  dom.viewWait.hidden = true;
+  dom.btnPadPause.hidden = true;
+
+  if (!ctrl.joined || !ctrl.self) {
+    dom.body.dataset.slot = '-1';
+    dom.body.dataset.layout = 'join';
+    dom.body.dataset.btRole = '';
+    dom.modalCtrlPause.hidden = true;
+    resetBtRestartButton();
+    syncFullscreenBtn();
+    return;
+  }
+
+  dom.body.dataset.slot = String(ctrl.self.slot);
+  dom.body.dataset.layout = ctrl.layout;
+  dom.barSlot.textContent = `P${ctrl.self.slot + 1}`;
+  dom.barName.textContent = ctrl.self.name;
+  dom.barHost.hidden = !ctrl.self.isHost;
+  dom.barScore.textContent = `${ctrl.self.sessionScore || 0} pts`;
+  syncFullscreenBtn();
+
+  const isGamePad =
+    ctrl.layout === 'arena' ||
+    ctrl.layout === 'drift' ||
+    ctrl.layout === 'platformer' ||
+    ctrl.layout === 'chained';
+  if (!isGamePad) {
+    ctrl.gameState = null;
+    dom.body.dataset.btRole = '';
+    releaseAllInputs();
+    dom.modalCtrlPause.hidden = true;
+    resetQuitConfirmation();
+  }
+
+  if (ctrl.layout !== 'menu') {
+    ctrl.lastServerHighlightIdx = -1;
+    lastMenuSig = '';
+  }
+
+  if (ctrl.layout === 'lobby_wait') {
+    dom.viewLobby.hidden = false;
+    renderLobbyView();
+  } else if (ctrl.layout === 'menu') {
+    dom.viewMenu.hidden = false;
+    renderMenuView();
+  } else if (ctrl.layout === 'pick_pair') {
+    dom.viewPickPair.hidden = false;
+    renderPickPairView();
+  } else if (ctrl.layout === 'siap') {
+    dom.viewSiap.hidden = false;
+    renderSiapView();
+  } else if (ctrl.layout === 'arena') {
+    dom.body.dataset.btRole = '';
+    dom.viewArena.hidden = false;
+    dom.btnPadPause.hidden = false;
+    renderArenaHud();
+    renderPauseModal();
+  } else if (ctrl.layout === 'drift') {
+    dom.body.dataset.btRole = '';
+    dom.viewDrift.hidden = false;
+    dom.btnPadPause.hidden = false;
+    syncDriftModeUi();
+    renderDriftHud();
+    renderPauseModal();
+  } else if (ctrl.layout === 'platformer') {
+    dom.viewPlatformer.hidden = false;
+    syncBtControllerTheme(getBtAssignedRoleFromSession());
+    renderPlatformerHud();
+    renderPauseModal();
+  } else if (ctrl.layout === 'chained') {
+    dom.body.dataset.btRole = '';
+    if (dom.viewChained) dom.viewChained.hidden = false;
+    renderChainedHud();
+    renderPauseModal();
+  } else if (ctrl.layout === 'penyemangat') {
+    dom.viewCheer.hidden = false;
+    renderCheerView();
+  } else {
+    dom.viewWait.hidden = false;
+    renderWaitView();
+  }
+}
+
+function renderLobbyView() {
+  const s = ctrl.session;
+  const count = s ? s.players.filter((p) => p && p.connected).length : 1;
+  dom.lobbyCtrlCount.textContent = `${count} / 4 Pemain Terhubung`;
+  dom.btnCtrlOpenMenu.hidden = !ctrl.self.isHost;
+  dom.lobbyCtrlSub.textContent = ctrl.self.isHost
+    ? 'Kamu adalah KAPTEN. Tekan Buka Menu Game jika layar belum berpindah.'
+    : `Menunggu ${s?.hostName || 'Kapten'} membuka menu pemilihan game...`;
+}
+
+let lastMenuSig = '';
+
+function renderHostMenuList() {
+  const s = ctrl.session;
+  const listEl = dom.menuGameList;
+  if (!s || !listEl || !Array.isArray(s.catalog) || s.catalog.length === 0) return;
+
+  const connectedCount = s.players.filter((p) => p && p.connected).length;
+  ctrl.carouselIndex = Math.max(0, Math.min(s.catalog.length - 1, ctrl.carouselIndex));
+  const selectedIdx = ctrl.carouselIndex;
+  const sig = `${selectedIdx}:${connectedCount}:${s.catalog.map((g) => `${g.id}:${g.available}`).join(',')}`;
+  if (lastMenuSig === sig && listEl.children.length === s.catalog.length) {
+    return;
+  }
+  lastMenuSig = sig;
+
+  listEl.innerHTML = '';
+  s.catalog.forEach((game, idx) => {
+    const playable = game.available && connectedCount >= game.minPlayers;
+    const isSel = idx === selectedIdx;
+    const reqLabel = game.minPlayers === game.maxPlayers
+      ? `${game.minPlayers} pemain`
+      : `${game.minPlayers}-${game.maxPlayers} pemain`;
+
+    let note = 'Siap dimainkan';
+    if (!game.available) note = game.unavailableReason || 'Belum tersedia';
+    else if (connectedCount < game.minPlayers) note = `Butuh min. ${game.minPlayers} pemain (${connectedCount} ada)`;
+    else if (connectedCount === 1 && (game.id === 'neon-arena' || game.id === 'neon-drift')) note = 'Siap (Solo + Bot)';
+
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = `ctrl-menu-card${isSel ? ' is-selected' : ''}${playable ? '' : ' is-dimmed'}`;
+    card.style.setProperty('--slide-accent', game.accent);
+    card.setAttribute('role', 'radio');
+    card.setAttribute('aria-checked', String(isSel));
+    card.innerHTML = `
+      <div class="ctrl-menu-card-top">
+        <span class="slide-tag">${reqLabel}</span>
+        ${isSel ? '<span class="ctrl-menu-picked-pill">DIPILIH</span>' : ''}
+      </div>
+      <div class="ctrl-menu-card-main">
+        <strong class="ctrl-menu-card-title">${game.name}</strong>
+        <span class="ctrl-menu-card-note">${note}</span>
+      </div>
+      <p class="ctrl-menu-card-desc">${game.tagline}</p>
+    `;
+
+    card.addEventListener('click', () => {
+      if (idx !== ctrl.carouselIndex) {
+        ctrl.carouselIndex = idx;
+        lastMenuSig = '';
+        triggerHaptic(14);
+        renderHostMenuList();
+        syncMenuPickButton();
+        sendWs({ t: 'host_action', action: 'highlight_game', index: idx });
+        return;
+      }
+      if (playable) {
+        triggerHaptic([20, 18, 28]);
+        sendWs({ t: 'host_action', action: 'select_game', gameId: game.id });
+      }
+    });
+
+    listEl.appendChild(card);
+  });
+}
+
+function syncMenuPickButton() {
+  const s = ctrl.session;
+  if (!s || !Array.isArray(s.catalog) || s.catalog.length === 0) return;
+  const idx = Math.max(0, Math.min(s.catalog.length - 1, ctrl.carouselIndex));
+  const game = s.catalog[idx];
+  if (!game) return;
+  const connectedCount = s.players.filter((p) => p && p.connected).length;
+  const playable = game.available && connectedCount >= game.minPlayers;
+
+  dom.btnMenuPick.disabled = !playable;
+  dom.btnMenuPick.textContent = playable
+    ? `PILIH ${game.name}`
+    : `BUTUH MIN. ${game.minPlayers} PEMAIN`;
+
+  if (!game.available) {
+    dom.menuSelectReason.textContent = game.unavailableReason || 'Belum tersedia';
+  } else if (connectedCount < game.minPlayers) {
+    dom.menuSelectReason.textContent = `${game.name} butuh minimal ${game.minPlayers} pemain. Ajak teman pindai QR di laptop.`;
+  } else if (connectedCount === 1 && (game.id === 'neon-arena' || game.id === 'neon-drift')) {
+    dom.menuSelectReason.textContent = `Siap memilih ${game.name} (Solo + Bot)`;
+  } else {
+    dom.menuSelectReason.textContent = `Ketuk kartu lain untuk ganti, atau tekan PILIH ${game.name}.`;
+  }
+}
+
+function renderMenuView() {
+  const s = ctrl.session;
+  if (!s) return;
+  const isHost = Boolean(ctrl.self.isHost);
+
+  dom.menuHostBox.hidden = !isHost;
+  dom.menuGuestBox.hidden = isHost;
+
+  if (isHost) {
+    const serverIdx = Number.isInteger(s.highlightedGameIndex) ? s.highlightedGameIndex : 0;
+    if (serverIdx !== ctrl.lastServerHighlightIdx) {
+      ctrl.lastServerHighlightIdx = serverIdx;
+      ctrl.carouselIndex = Math.max(0, Math.min((s.catalog?.length || 1) - 1, serverIdx));
+    }
+    renderHostMenuList();
+    syncMenuPickButton();
+  } else {
+    lastMenuSig = '';
+    ctrl.lastServerHighlightIdx = -1;
+    const highlighted = s.catalog[s.highlightedGameIndex || 0];
+    dom.guestHostName.textContent = `${s.hostName || 'Kapten'} sedang melihat pilihan game:`;
+    if (highlighted) {
+      const reqLabel = highlighted.minPlayers === highlighted.maxPlayers
+        ? `${highlighted.minPlayers} pemain`
+        : `${highlighted.minPlayers}-${highlighted.maxPlayers} pemain`;
+      dom.guestPreviewCard.style.borderColor = highlighted.accent;
+      dom.guestPreviewCard.innerHTML = `
+        <span class="slide-tag" style="color:${highlighted.accent}">${reqLabel}</span>
+        <strong class="slide-title">${highlighted.name}</strong>
+        <p class="slide-desc">${highlighted.tagline}</p>
+      `;
+    }
+  }
+}
+
+function renderSiapView() {
+  const s = ctrl.session;
+  if (!s) return;
+  const game = s.catalog.find((g) => g.id === s.selectedGameId);
+  if (!game) return;
+
+  dom.siapTitle.textContent = game.name;
+  dom.siapControls.textContent = `Kontrol: ${game.controlsSummary}`;
+  dom.siapRules.textContent = game.rulesSummary;
+
+  const isHost = Boolean(ctrl.self.isHost);
+  dom.siapRoundsBox.hidden = !(isHost && game.id === 'neon-arena');
+  const rounds = s.gameConfig?.rounds || 1;
+  dom.btnSiapR1.setAttribute('aria-pressed', String(rounds === 1));
+  dom.btnSiapR3.setAttribute('aria-pressed', String(rounds === 3));
+
+  const tracks = Array.isArray(game.tracks) ? game.tracks : [];
+  const selectedTrackId = s.gameConfig?.trackId || tracks[0]?.id || 'apex-gp';
+  const selectedTrackObj = tracks.find((t) => t.id === selectedTrackId);
+
+  if (game.id === 'neon-drift' && tracks.length > 0) {
+    dom.siapTrackBox.hidden = !isHost;
+    if (isHost) {
+      dom.siapTrackGuestNote.hidden = true;
+      const trackSig = `${tracks.map((t) => t.id).join(',')}:${selectedTrackId}`;
+      if (ctrl.lastTrackSig !== trackSig) {
+        ctrl.lastTrackSig = trackSig;
+        dom.siapTrackGrid.innerHTML = '';
+        for (const trk of tracks) {
+          const isSel = trk.id === selectedTrackId;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `ctrl-track-btn${isSel ? ' is-selected' : ''}`;
+          btn.style.setProperty('--track-accent', trk.accent || '#FF9424');
+          btn.setAttribute('role', 'radio');
+          btn.setAttribute('aria-checked', String(isSel));
+          btn.innerHTML = '<strong></strong><span></span>';
+          btn.querySelector('strong').textContent = trk.name;
+          btn.querySelector('span').textContent = trk.tag;
+          btn.addEventListener('click', () => {
+            triggerHaptic(14);
+            sendWs({ t: 'host_action', action: 'set_game_config', trackId: trk.id });
+          });
+          dom.siapTrackGrid.appendChild(btn);
+        }
+      }
+    } else {
+      ctrl.lastTrackSig = '';
+      dom.siapTrackGuestNote.hidden = false;
+      dom.siapTrackGuestNote.textContent = `Lintasan dipilih Kapten: ${selectedTrackObj ? selectedTrackObj.name : selectedTrackId}`;
+    }
+  } else {
+    dom.siapTrackBox.hidden = true;
+    dom.siapTrackGuestNote.hidden = true;
+    ctrl.lastTrackSig = '';
+  }
+
+  const levels = Array.isArray(game.levels) ? game.levels : [];
+  if (game.id === 'bara-tirta' && levels.length > 0) {
+    const roles = s.gameConfig?.roles || {};
+    const activeIds = Array.isArray(s.activePlayerIds) ? s.activePlayerIds : [];
+    const connected = (s.players || []).filter((p) => p && p.connected);
+    const baraPlayer = connected.find((p) => roles[p.id] === 'bara' || activeIds[0] === p.id);
+    const tirtaPlayer = connected.find((p) => roles[p.id] === 'tirta' || activeIds[1] === p.id);
+    const selectedIdx = Number.isInteger(s.gameConfig?.levelIndex) ? s.gameConfig.levelIndex : 0;
+    const selectedLevel = levels[selectedIdx] || levels[0];
+    const starsMap = s.baraTirtaStars || {};
+
+    if (isHost) {
+      dom.siapLevelBox.hidden = false;
+      dom.siapBtGuestNote.hidden = true;
+      if (dom.siapBtRoles) {
+        dom.siapBtRoles.innerHTML = '';
+        if (baraPlayer) {
+          const bPill = document.createElement('span');
+          bPill.className = 'siap-role-pill is-bara';
+          bPill.textContent = `BARA: ${baraPlayer.name}`;
+          dom.siapBtRoles.appendChild(bPill);
+        }
+        if (tirtaPlayer) {
+          const tPill = document.createElement('span');
+          tPill.className = 'siap-role-pill is-tirta';
+          tPill.textContent = `TIRTA: ${tirtaPlayer.name}`;
+          dom.siapBtRoles.appendChild(tPill);
+        }
+      }
+      if (dom.btnSiapRepick) {
+        dom.btnSiapRepick.hidden = connected.length <= 2;
+      }
+      const chapters = Array.isArray(game.chapters) && game.chapters.length > 0
+        ? game.chapters
+        : [{ id: 1, name: 'Pelataran Kuil', startId: 1, endId: Math.max(1, levels.length) }];
+      const selectedChapter = selectedLevel?.chapter || Math.floor(selectedIdx / 10) + 1;
+      if (selectedIdx !== ctrl.lastSyncedBtLevelIdx) {
+        ctrl.btActiveChapter = selectedChapter;
+        ctrl.lastSyncedBtLevelIdx = selectedIdx;
+      }
+      if (!chapters.some((c) => c.id === ctrl.btActiveChapter)) {
+        ctrl.btActiveChapter = chapters[0].id;
+      }
+      const activeCh = chapters.find((c) => c.id === ctrl.btActiveChapter) || chapters[0];
+      const chapterLevels = levels.filter((lvl) => (lvl.chapter || 1) === activeCh.id);
+
+      const lvlSig = `${activeCh.id}:${selectedIdx}:${levels.map((l) => starsMap[l.id] || 0).join(',')}`;
+      if (ctrl.lastBtLevelSig !== lvlSig && dom.siapLevelGrid) {
+        ctrl.lastBtLevelSig = lvlSig;
+
+        if (dom.siapChapterTabs) {
+          dom.siapChapterTabs.innerHTML = '';
+          for (const ch of chapters) {
+            const isAct = ch.id === activeCh.id;
+            const tab = document.createElement('button');
+            tab.type = 'button';
+            tab.className = `ctrl-chapter-tab${isAct ? ' is-active' : ''}`;
+            tab.setAttribute('role', 'tab');
+            tab.setAttribute('aria-selected', String(isAct));
+            tab.setAttribute('aria-label', `Babak ${ch.id}: ${ch.name}`);
+            tab.textContent = `B${ch.id}`;
+            tab.addEventListener('click', () => {
+              triggerHaptic(10);
+              ctrl.btActiveChapter = ch.id;
+              ctrl.lastBtLevelSig = '';
+              renderSiapView();
+            });
+            dom.siapChapterTabs.appendChild(tab);
+          }
+        }
+
+        if (dom.siapChapterMeta) {
+          const chStars = chapterLevels.reduce((acc, lvl) => acc + (Number(starsMap[lvl.id]) || 0), 0);
+          dom.siapChapterMeta.textContent = `Babak ${activeCh.id}: ${activeCh.name} (${chStars}/${chapterLevels.length * 3}*)`;
+        }
+
+        dom.siapLevelGrid.innerHTML = '';
+        for (const lvl of chapterLevels) {
+          const globalIdx = lvl.id - 1;
+          const isSel = globalIdx === selectedIdx;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `ctrl-level-btn${isSel ? ' is-selected' : ''}`;
+          btn.setAttribute('role', 'radio');
+          btn.setAttribute('aria-checked', String(isSel));
+
+          const numEl = document.createElement('span');
+          numEl.className = 'ctrl-level-num';
+          const stars = Number(starsMap[lvl.id]) || 0;
+          numEl.textContent = stars > 0 ? `Lv.${lvl.id} (${stars}*)` : `Lv.${lvl.id}`;
+
+          const nameEl = document.createElement('span');
+          nameEl.className = 'ctrl-level-name';
+          nameEl.textContent = lvl.name;
+
+          btn.appendChild(numEl);
+          btn.appendChild(nameEl);
+          btn.addEventListener('click', () => {
+            triggerHaptic(14);
+            sendWs({ t: 'host_action', action: 'set_game_config', levelIndex: globalIdx });
+          });
+          dom.siapLevelGrid.appendChild(btn);
+        }
+      }
+    } else {
+      ctrl.lastBtLevelSig = '';
+      dom.siapLevelBox.hidden = true;
+      dom.siapBtGuestNote.hidden = false;
+      const myRole = roles[ctrl.self.id] || (activeIds[1] === ctrl.self.id ? 'tirta' : 'bara');
+      const roleLabel = myRole === 'tirta' ? 'TIRTA' : 'BARA';
+      dom.siapBtGuestNote.textContent =
+        `Karakter kamu: ${roleLabel} | Level: Lv.${selectedLevel.id} (${selectedLevel.name})`;
+    }
+  } else {
+    dom.siapLevelBox.hidden = true;
+    dom.siapBtGuestNote.hidden = true;
+    ctrl.lastBtLevelSig = '';
+    ctrl.lastSyncedBtLevelIdx = -1;
+  }
+
+  const activePlayers = s.activePlayerIds
+    .map((id) => s.players.find((p) => p && p.id === id && p.connected))
+    .filter(Boolean);
+
+  const supportsBots = game.id === 'neon-arena' || game.id === 'neon-drift';
+  const maxBots = supportsBots ? Math.max(0, 4 - activePlayers.length) : 0;
+  const minBots = supportsBots && activePlayers.length === 1 ? Math.min(1, maxBots) : 0;
+  const selectedBots = Number.isInteger(s.gameConfig?.botCount)
+    ? Math.max(minBots, Math.min(maxBots, s.gameConfig.botCount))
+    : minBots;
+
+  if (supportsBots && isHost && maxBots > 0 && dom.siapBotsBox && dom.siapBotsRow) {
+    dom.siapBotsBox.hidden = false;
+    if (dom.siapBotsGuestNote) dom.siapBotsGuestNote.hidden = true;
+    const botSig = `${minBots}-${maxBots}:${selectedBots}`;
+    if (ctrl.lastBotsSig !== botSig) {
+      ctrl.lastBotsSig = botSig;
+      dom.siapBotsRow.innerHTML = '';
+      for (let n = minBots; n <= maxBots; n += 1) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-choice';
+        btn.setAttribute('role', 'radio');
+        btn.setAttribute('aria-checked', String(n === selectedBots));
+        btn.setAttribute('aria-pressed', String(n === selectedBots));
+        btn.textContent = n === 0 ? 'Tanpa Bot' : `${n} Bot`;
+        btn.addEventListener('click', () => {
+          triggerHaptic(14);
+          sendWs({ t: 'host_action', action: 'set_game_config', botCount: n });
+        });
+        dom.siapBotsRow.appendChild(btn);
+      }
+    }
+  } else {
+    ctrl.lastBotsSig = '';
+    if (dom.siapBotsBox) dom.siapBotsBox.hidden = true;
+    if (dom.siapBotsGuestNote) {
+      if (supportsBots && !isHost && selectedBots > 0) {
+        dom.siapBotsGuestNote.hidden = false;
+        dom.siapBotsGuestNote.textContent = `Lawan Bot dipilih Kapten: ${selectedBots} Bot`;
+      } else {
+        dom.siapBotsGuestNote.hidden = true;
+      }
+    }
+  }
+
+  const pregameBots = Array.isArray(s.pregameBots) ? s.pregameBots : [];
+  const readyCount = activePlayers.filter((p) => p.ready).length;
+  dom.siapStatus.textContent = pregameBots.length > 0
+    ? `${readyCount} / ${activePlayers.length} Pemain SIAP (+ ${pregameBots.length} Bot)`
+    : `${readyCount} / ${activePlayers.length} Pemain SIAP`;
+
+  const selfReady = Boolean(ctrl.self.ready);
+  dom.btnReadyToggle.setAttribute('aria-pressed', String(selfReady));
+  dom.btnReadyToggle.textContent = selfReady ? 'SUDAH SIAP (Ketuk untuk Batal)' : 'SIAP';
+
+  dom.btnHostForceStart.hidden = !isHost;
+  dom.btnHostForceStart.disabled = activePlayers.length < game.minPlayers;
+  dom.btnHostChangeGame.hidden = !isHost;
+}
+
+function renderArenaHud() {
+  const st = ctrl.gameState;
+  const maxLives = st ? st.maxLives : 3;
+  const lives = st ? st.lives : maxLives;
+
+  dom.arenaLives.setAttribute('aria-label', `Nyawa ${lives} dari ${maxLives}`);
+  dom.arenaLives.innerHTML = '';
+  for (let i = 0; i < maxLives; i += 1) {
+    const pip = document.createElement('span');
+    pip.className = `life-pip${i >= lives ? ' is-lost' : ''}`;
+    dom.arenaLives.appendChild(pip);
+  }
+
+  dom.arenaScore.textContent = `${st ? st.totalScore : 0} PTS`;
+  dom.arenaRound.textContent = st ? `R${st.roundNum}/${st.totalRounds}` : 'R1/1';
+
+  if (st && st.powerup) {
+    dom.arenaBuff.textContent = st.powerup;
+    dom.arenaBuff.hidden = false;
+  } else {
+    dom.arenaBuff.hidden = true;
+  }
+
+  const respawning = Boolean(st && !st.alive && st.respawnSec > 0);
+  if (respawning) {
+    if (dom.arenaRespawn.hidden) releaseAllInputs();
+    dom.arenaRespawnSec.textContent = `${st.respawnSec.toFixed(1)}s`;
+    dom.arenaRespawn.hidden = false;
+  } else {
+    dom.arenaRespawn.hidden = true;
+  }
+
+  const ratio = st ? st.dashReadyRatio : 1;
+  dom.dashRingFill.style.strokeDashoffset = String(DASH_RING_CIRCUMFERENCE * (1 - ratio));
+  if (st && st.dashCooldownSec > 0.05) {
+    dom.btnDash.dataset.cooling = 'true';
+    dom.dashSub.textContent = `${st.dashCooldownSec.toFixed(1)}s`;
+  } else {
+    dom.btnDash.dataset.cooling = 'false';
+    dom.dashSub.textContent = 'SIAP';
+  }
+}
+
+function renderPauseModal() {
+  const s = ctrl.session;
+  if (!s || s.scene !== 'paused') {
+    dom.modalCtrlPause.hidden = true;
+    resetQuitConfirmation();
+    return;
+  }
+
+  releaseAllInputs();
+  dom.modalCtrlPause.hidden = false;
+  const disc = Array.isArray(s.pausedByDisconnect) ? s.pausedByDisconnect : [];
+
+  if (disc.length > 0) {
+    dom.ctrlPauseDesc.textContent = `Menunggu ${disc.join(', ')} tersambung kembali...`;
+    dom.btnCtrlResume.disabled = true;
+  } else {
+    dom.ctrlPauseDesc.textContent = s.pausedByPlayer
+      ? `Dijeda oleh ${s.pausedByPlayer}.`
+      : 'Permainan dijeda sementara.';
+    dom.btnCtrlResume.disabled = false;
+  }
+
+  dom.btnCtrlQuitMenu.hidden = !ctrl.self.isHost;
+}
+
+function renderWaitView() {
+  const s = ctrl.session;
+  if (!s) return;
+
+  if (s.scene === 'result' && s.lastResult) {
+    const res = s.lastResult;
+    const earned = res.points?.[ctrl.self.id] ?? 0;
+    const rankIdx = Array.isArray(res.ranking) ? res.ranking.indexOf(ctrl.self.id) : -1;
+
+    dom.waitKicker.textContent = `HASIL ${res.gameName}`;
+    if (res.summary?.headline) {
+      dom.waitTitle.textContent = res.summary.headline;
+      const inTeam = rankIdx >= 0;
+      dom.waitPoints.textContent = inTeam
+        ? `+${earned} poin sesi (Total: ${ctrl.self.sessionScore || 0} pts)`
+        : `Penonton (Total: ${ctrl.self.sessionScore || 0} pts)`;
+    } else if (res.summary?.isCoop) {
+      const inPair = rankIdx >= 0;
+      dom.waitTitle.textContent = res.summary.winnerName || 'Level Selesai';
+      dom.waitPoints.textContent = inPair
+        ? `+${earned} poin sesi (Total: ${ctrl.self.sessionScore || 0} pts)`
+        : `Penyemangat Tim (Total: ${ctrl.self.sessionScore || 0} pts)`;
+    } else {
+      dom.waitTitle.textContent = rankIdx >= 0 ? `Peringkat #${rankIdx + 1}` : 'Permainan Selesai';
+      dom.waitPoints.textContent = `+${earned} poin sesi (Total: ${ctrl.self.sessionScore || 0} pts)`;
+    }
+    dom.waitDesc.textContent = ctrl.self.isHost
+      ? 'Pilih main lagi atau ganti game lain.'
+      : `Menunggu ${s.hostName || 'Kapten'} memilih langkah berikutnya...`;
+    dom.waitPoints.hidden = false;
+
+    dom.btnResAgain.hidden = !ctrl.self.isHost;
+    dom.btnResMenu.hidden = !ctrl.self.isHost;
+  } else {
+    if (s.scene === 'pick_pair') {
+      dom.waitKicker.textContent = 'PILIH 2 PEMAIN';
+      dom.waitTitle.textContent = `${s.hostName || 'Kapten'} Memilih Pasangan`;
+      dom.waitDesc.textContent = 'Tunggu sebentar hingga 2 pemain Bara & Tirta dipilih.';
+    } else if (s.scene === 'pregame' && s.selectedGameId === 'bara-tirta') {
+      dom.waitKicker.textContent = 'PENYEMANGAT';
+      dom.waitTitle.textContent = 'Kamu Menjadi Penyemangat';
+      dom.waitDesc.textContent = 'Saat permainan dimulai, tombol sorakan akan muncul di layar ini.';
+    } else {
+      dom.waitKicker.textContent = 'MENUNGGU';
+      dom.waitTitle.textContent = 'Permainan Sedang Berjalan';
+      dom.waitDesc.textContent = 'Kamu akan ikut bermain pada ronde atau game berikutnya.';
+    }
+    dom.waitPoints.hidden = true;
+    dom.btnResAgain.hidden = true;
+    dom.btnResMenu.hidden = true;
+  }
+}
+
+// WebSocket Lifecycle
+function connectWebSocket() {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  setConnBanner(true, 'Menghubungkan ke server POJOK ARKADE...', false);
+
+  try {
+    ws = new WebSocket(`${proto}//${window.location.host}`);
+  } catch {
+    scheduleReconnect();
+    return;
+  }
+
+  ws.addEventListener('open', () => {
+    ctrl.connected = true;
+    reconnectDelayMs = 1000;
+    dom.btnJoin.disabled = false;
+    setConnBanner(false);
+
+    if (ctrl.joined && ctrl.self) {
+      sendWs({
+        t: 'join',
+        playerId: ctrl.playerId,
+        name: ctrl.self.name,
+        roomCode: ctrl.roomCode
+      });
+    } else if (ctrl.playerId) {
+      sendWs({ t: 'check_session', playerId: ctrl.playerId, roomCode: ctrl.roomCode });
+    }
+  });
+
+  ws.addEventListener('message', (event) => {
+    let msg;
+    try {
+      msg = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    if (!msg || typeof msg.t !== 'string') return;
+
+    if (msg.t === 'joined') {
+      ctrl.joined = true;
+      ctrl.self = msg.player;
+      if (msg.player?.id) ctrl.playerId = msg.player.id;
+      ctrl.layout = msg.controllerLayout || 'lobby_wait';
+      storageSet(localStorage, STORAGE_NAME_KEY, msg.player.name);
+      setJoinError('');
+      requestWakeLock();
+      renderActiveView();
+      return;
+    }
+
+    if (msg.t === 'join_error') {
+      ctrl.joined = false;
+      setJoinError(msg.message || 'Gagal bergabung ke ruangan.');
+      renderActiveView();
+      return;
+    }
+
+    if (msg.t === 'kicked' || msg.t === 'left_ok') {
+      ctrl.joined = false;
+      ctrl.self = null;
+      ctrl.layout = 'join';
+      releaseAllInputs();
+      if (msg.t === 'kicked') setJoinError(msg.message || 'Koneksi dikeluarkan oleh layar utama.');
+      renderActiveView();
+      return;
+    }
+
+    if (msg.t === 'session_state') {
+      ctrl.session = msg;
+      if (msg.selfId) {
+        const me = msg.players.find((p) => p && p.id === msg.selfId);
+        if (me) ctrl.self = me;
+      }
+      if (msg.controllerLayout) {
+        ctrl.layout = msg.controllerLayout;
+      }
+      if (ctrl.joined) renderActiveView();
+      return;
+    }
+
+    if (msg.t === 'controller_layout') {
+      ctrl.layout = msg.layout || ctrl.layout;
+      if (ctrl.joined) renderActiveView();
+      return;
+    }
+
+    if (msg.t === 'game_state') {
+      ctrl.gameState = msg.state;
+      if (ctrl.layout === 'arena') renderArenaHud();
+      else if (ctrl.layout === 'drift') renderDriftHud();
+      else if (ctrl.layout === 'platformer') renderPlatformerHud();
+      else if (ctrl.layout === 'chained') renderChainedHud();
+      return;
+    }
+
+    if (msg.t === 'haptic') {
+      handleGameHaptic(msg.kind);
+    }
+  });
+
+  ws.addEventListener('close', () => {
+    ctrl.connected = false;
+    dom.btnJoin.disabled = true;
+    releaseAllInputs();
+    setConnBanner(true, 'Koneksi terputus. Menyambung ulang otomatis...', true);
+    scheduleReconnect();
+  });
+
+  ws.addEventListener('error', () => {
+    if (ws) ws.close();
+  });
+}
+
+function scheduleReconnect() {
+  if (reconnectTimer) return;
+  reconnectTimer = window.setTimeout(() => {
+    reconnectTimer = null;
+    reconnectDelayMs = Math.min(4000, reconnectDelayMs + 700);
+    connectWebSocket();
+  }, reconnectDelayMs);
+}
+
+// Input pengiriman (maks 50 Hz untuk analog joystick, instan untuk tombol diskrit)
+function quantize(v) {
+  return Math.round(v * 50) / 50;
+}
+
+function flushInput(forceImmediate) {
+  if (!ctrl.connected || !ctrl.joined || ctrl.layout !== 'arena') return;
+
+  const qx = quantize(inputState.x);
+  const qy = quantize(inputState.y);
+  const f = inputState.f;
+  const d = inputState.d;
+
+  const changed =
+    qx !== inputState.lastSentX ||
+    qy !== inputState.lastSentY ||
+    f !== inputState.lastSentF ||
+    d !== inputState.lastSentD;
+
+  if (!changed) return;
+
+  const now = performance.now();
+  const elapsed = now - inputState.lastSentTime;
+  const discreteEdge = f !== inputState.lastSentF || d !== inputState.lastSentD || (qx === 0 && qy === 0);
+
+  if (forceImmediate || discreteEdge || elapsed >= INPUT_MIN_INTERVAL_MS) {
+    if (inputState.pendingTimer) {
+      clearTimeout(inputState.pendingTimer);
+      inputState.pendingTimer = null;
+    }
+    inputState.lastSentX = qx;
+    inputState.lastSentY = qy;
+    inputState.lastSentF = f;
+    inputState.lastSentD = d;
+    inputState.lastSentTime = now;
+
+    sendWs({ t: 'input', input: { x: qx, y: qy, f, d } });
+  } else if (!inputState.pendingTimer) {
+    inputState.pendingTimer = window.setTimeout(() => {
+      inputState.pendingTimer = null;
+      flushInput(true);
+    }, INPUT_MIN_INTERVAL_MS - elapsed);
+  }
+}
+
+let joyTouchId = null;
+let joyCenterX = 0;
+let joyCenterY = 0;
+let joyMaxRadius = 60;
+let mouseJoyActive = false;
+const fireTouchIds = new Set();
+const dashTouchIds = new Set();
+
+function setJoystickVisual(nx, ny) {
+  const px = nx * joyMaxRadius * 0.72;
+  const py = ny * joyMaxRadius * 0.72;
+  dom.joystickKnob.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
+}
+
+function releaseAllInputs() {
+  joyTouchId = null;
+  mouseJoyActive = false;
+  fireTouchIds.clear();
+  dashTouchIds.clear();
+  setJoystickVisual(0, 0);
+  dom.btnFire.dataset.pressed = 'false';
+  dom.btnDash.dataset.pressed = 'false';
+  inputState.x = 0;
+  inputState.y = 0;
+  inputState.f = false;
+  inputState.d = false;
+  flushInput(true);
+  resetDriftInputs();
+  resetBtInputs();
+  resetChInputs();
+  resetBtRestartButton();
+}
+
+function startJoystickAt(clientX, clientY) {
+  const rect = dom.joystickBase.getBoundingClientRect();
+  joyCenterX = rect.left + rect.width * 0.5;
+  joyCenterY = rect.top + rect.height * 0.5;
+  joyMaxRadius = Math.max(40, rect.width * 0.45);
+  updateJoystickPoint(clientX, clientY);
+}
+
+function updateJoystickPoint(clientX, clientY) {
+  const dx = clientX - joyCenterX;
+  const dy = clientY - joyCenterY;
+  const dist = Math.hypot(dx, dy);
+
+  let nx = 0;
+  let ny = 0;
+  if (dist > 0) {
+    const norm = Math.min(dist, joyMaxRadius) / joyMaxRadius;
+    if (norm >= JOYSTICK_DEADZONE) {
+      const scaled = (norm - JOYSTICK_DEADZONE) / (1 - JOYSTICK_DEADZONE);
+      nx = (dx / dist) * scaled;
+      ny = (dy / dist) * scaled;
+    }
+  }
+
+  setJoystickVisual(nx, ny);
+  inputState.x = nx;
+  inputState.y = ny;
+  flushInput(false);
+}
+
+function endJoystick() {
+  joyTouchId = null;
+  mouseJoyActive = false;
+  setJoystickVisual(0, 0);
+  inputState.x = 0;
+  inputState.y = 0;
+  flushInput(true);
+}
+
+dom.joystickZone.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  requestWakeLock();
+  if (joyTouchId !== null) return;
+  const touch = e.changedTouches[0];
+  if (!touch) return;
+  joyTouchId = touch.identifier;
+  startJoystickAt(touch.clientX, touch.clientY);
+}, { passive: false });
+
+dom.joystickZone.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  if (joyTouchId === null) return;
+  for (const touch of e.changedTouches) {
+    if (touch.identifier === joyTouchId) {
+      updateJoystickPoint(touch.clientX, touch.clientY);
+      break;
+    }
+  }
+}, { passive: false });
+
+function handleJoyTouchEnd(e) {
+  e.preventDefault();
+  if (joyTouchId === null) return;
+  for (const touch of e.changedTouches) {
+    if (touch.identifier === joyTouchId) {
+      endJoystick();
+      break;
+    }
+  }
+}
+
+dom.joystickZone.addEventListener('touchend', handleJoyTouchEnd, { passive: false });
+dom.joystickZone.addEventListener('touchcancel', handleJoyTouchEnd, { passive: false });
+
+dom.joystickZone.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  mouseJoyActive = true;
+  startJoystickAt(e.clientX, e.clientY);
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (mouseJoyActive) updateJoystickPoint(e.clientX, e.clientY);
+});
+
+window.addEventListener('mouseup', () => {
+  if (mouseJoyActive) endJoystick();
+  if (inputState.f && fireTouchIds.size === 0) {
+    dom.btnFire.dataset.pressed = 'false';
+    inputState.f = false;
+    flushInput(true);
+  }
+  if (inputState.d && dashTouchIds.size === 0) {
+    dom.btnDash.dataset.pressed = 'false';
+    inputState.d = false;
+    flushInput(true);
+  }
+});
+
+// TEMBAK & DASH multitouch
+dom.btnFire.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  requestWakeLock();
+  for (const t of e.changedTouches) fireTouchIds.add(t.identifier);
+  dom.btnFire.dataset.pressed = 'true';
+  inputState.f = true;
+  flushInput(true);
+}, { passive: false });
+
+function handleFireEnd(e) {
+  e.preventDefault();
+  for (const t of e.changedTouches) fireTouchIds.delete(t.identifier);
+  if (fireTouchIds.size === 0) {
+    dom.btnFire.dataset.pressed = 'false';
+    inputState.f = false;
+    flushInput(true);
+  }
+}
+dom.btnFire.addEventListener('touchend', handleFireEnd, { passive: false });
+dom.btnFire.addEventListener('touchcancel', handleFireEnd, { passive: false });
+dom.btnFire.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  dom.btnFire.dataset.pressed = 'true';
+  inputState.f = true;
+  flushInput(true);
+});
+
+dom.btnDash.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  requestWakeLock();
+  for (const t of e.changedTouches) dashTouchIds.add(t.identifier);
+  dom.btnDash.dataset.pressed = 'true';
+  inputState.d = true;
+  flushInput(true);
+}, { passive: false });
+
+function handleDashEnd(e) {
+  e.preventDefault();
+  for (const t of e.changedTouches) dashTouchIds.delete(t.identifier);
+  if (dashTouchIds.size === 0) {
+    dom.btnDash.dataset.pressed = 'false';
+    inputState.d = false;
+    flushInput(true);
+  }
+}
+dom.btnDash.addEventListener('touchend', handleDashEnd, { passive: false });
+dom.btnDash.addEventListener('touchcancel', handleDashEnd, { passive: false });
+dom.btnDash.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  dom.btnDash.dataset.pressed = 'true';
+  inputState.d = true;
+  flushInput(true);
+});
+
+// Cegah scroll/zoom di seluruh permukaan kontroler saat game berjalan.
+dom.padSurface.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+
+// =========================================================================
+// KONTROLER NEON DRIFT (Mode Sentuh Multitouch & Mode Slide Analog)
+// =========================================================================
+const driftTouchState = { left: false, right: false, drift: false, nitro: false };
+const driftActivePointers = new Map();
+const driftInputState = {
+  slideTouchId: null,
+  slidePointerId: null,
+  slideSteerTarget: 0,
+  smoothSteer: 0,
+  lastSentSteer: 0,
+  lastSentDrift: false,
+  lastSentNitro: false,
+  lastSendTime: 0,
+  pendingDropOil: false,
+  pendingTimer: null
+};
+
+function formatOrdinal(rank) {
+  if (rank === 1) return '1ST';
+  if (rank === 2) return '2ND';
+  if (rank === 3) return '3RD';
+  return `${rank}TH`;
+}
+
+function syncDriftModeUi() {
+  const isSlide = ctrl.driftMode === 'slide';
+  dom.driftTouchCluster.hidden = isSlide;
+  dom.driftSlideCluster.hidden = !isSlide;
+  dom.btnDriftMode.textContent = isSlide ? 'Mode: Slide' : 'Mode: Sentuh';
+}
+
+function renderDriftHud() {
+  const st = ctrl.gameState;
+  const pos = st && st.position > 0 ? formatOrdinal(st.position) : '1ST';
+  const lap = st ? st.lap || 1 : 1;
+  const totalLaps = st ? st.totalLaps || 3 : 3;
+  const nitro = st ? clampNumber(Number(st.nitro) || 0, 0, 100) : 0;
+  const nitroReady = Boolean(st && st.nitroReady);
+  const nitroActive = Boolean(st && st.nitroActive);
+  const heldItem = st ? st.heldItem || null : null;
+
+  ctrl.driftNitro = nitro;
+  ctrl.driftNitroReady = nitroReady;
+  ctrl.driftNitroActive = nitroActive;
+  ctrl.driftHeldItem = heldItem;
+
+  dom.driftPos.textContent = pos;
+  dom.driftLap.textContent = `LAP ${lap}/${totalLaps}`;
+  dom.driftNitroFill.style.transform = `scaleX(${(nitro / 100).toFixed(3)})`;
+  dom.driftShieldTag.hidden = !(st && st.hasShield);
+  dom.driftOverdriveTag.hidden = !(st && st.hasOverdrive);
+
+  dom.btnDriftNitro.classList.toggle('is-ready', nitroReady && !nitroActive);
+  dom.btnDriftNitro.classList.toggle('is-active', nitroActive);
+  dom.driftNitroSub.textContent = nitroActive
+    ? 'AKTIF!'
+    : nitroReady
+      ? 'SIAP TEKAN'
+      : `Drift (${Math.round(nitro)}%)`;
+
+  dom.btnDriftItem.disabled = !heldItem;
+  dom.btnDriftItem.classList.toggle('has-item', heldItem === 'oil');
+  dom.btnDriftItem.classList.toggle('has-emp', heldItem === 'emp');
+  if (heldItem === 'emp') {
+    dom.driftItemLabel.textContent = 'TEMBAK GELOMBANG EMP';
+  } else if (heldItem === 'oil') {
+    dom.driftItemLabel.textContent = 'JATUHKAN OLI NEON';
+  } else {
+    dom.driftItemLabel.textContent = 'ITEM: KOSONG';
+  }
+}
+
+function clampNumber(val, min, max) {
+  return Math.max(min, Math.min(max, val));
+}
+
+function renderDriftSlideVisual(steer, dragging) {
+  const clamped = clampNumber(steer, -1, 1);
+  const pct = Math.round(Math.abs(clamped) * 100);
+  if (pct === 0) {
+    dom.driftSlideLabel.textContent = 'SETIR SLIDE (LURUS)';
+  } else if (clamped < 0) {
+    dom.driftSlideLabel.textContent = `KIRI ${pct}%`;
+  } else {
+    dom.driftSlideLabel.textContent = `KANAN ${pct}%`;
+  }
+
+  dom.driftSlideCluster.classList.toggle('is-dragging', dragging);
+  dom.driftSlideCluster.setAttribute('aria-valuenow', String(Math.round(clamped * 100)));
+
+  const trackW = dom.driftSlideTrack.clientWidth || 220;
+  const knobHalf = (dom.driftSlideKnob.offsetWidth || 72) * 0.5;
+  const maxOffset = Math.max(22, trackW * 0.5 - knobHalf - 4);
+  const offsetPx = clamped * maxOffset;
+  const scale = dragging ? 1.06 : 1;
+  dom.driftSlideKnob.style.transform = `translate3d(calc(-50% + ${offsetPx.toFixed(1)}px), -50%, 0) scale(${scale})`;
+  dom.driftSlideFillLeft.style.transform = `scaleX(${clamped < 0 ? Math.abs(clamped).toFixed(3) : '0'})`;
+  dom.driftSlideFillRight.style.transform = `scaleX(${clamped > 0 ? clamped.toFixed(3) : '0'})`;
+}
+
+function computeDriftSlideSteerFromX(clientX) {
+  const rect = dom.driftSlideTrack.getBoundingClientRect();
+  if (rect.width <= 1) return 0;
+  const midX = rect.left + rect.width * 0.5;
+  const halfTravel = Math.max(28, rect.width * 0.40);
+  const raw = clampNumber((clientX - midX) / halfTravel, -1, 1);
+  const deadzone = 0.06;
+  if (Math.abs(raw) <= deadzone) return 0;
+  return Math.sign(raw) * ((Math.abs(raw) - deadzone) / (1 - deadzone));
+}
+
+function syncDriftTouchVisuals() {
+  dom.btnDriftLeft.classList.toggle('is-pressed', driftTouchState.left);
+  dom.btnDriftRight.classList.toggle('is-pressed', driftTouchState.right);
+  dom.btnDriftAction.classList.toggle('is-pressed', driftTouchState.drift);
+  dom.btnDriftNitro.classList.toggle('is-pressed', driftTouchState.nitro);
+}
+
+function flushDriftInput(forceImmediate = false) {
+  if (!ctrl.connected || !ctrl.joined || ctrl.layout !== 'drift') return;
+
+  let steer = 0;
+  if (ctrl.driftMode === 'slide') {
+    steer = driftInputState.slideSteerTarget;
+  } else if (driftTouchState.left && !driftTouchState.right) {
+    steer = -1;
+  } else if (driftTouchState.right && !driftTouchState.left) {
+    steer = 1;
+  }
+  driftInputState.smoothSteer = steer;
+
+  const qSteer = Math.round(steer * 50) / 50;
+  const drift = driftTouchState.drift;
+  const nitro = driftTouchState.nitro;
+  const dropOil = driftInputState.pendingDropOil;
+
+  const buttonsChanged =
+    drift !== driftInputState.lastSentDrift ||
+    nitro !== driftInputState.lastSentNitro ||
+    dropOil;
+  const steerDelta = Math.abs(qSteer - driftInputState.lastSentSteer);
+  const snappedZero = qSteer === 0 && driftInputState.lastSentSteer !== 0;
+
+  if (!buttonsChanged && steerDelta < 0.02 && !snappedZero) {
+    return;
+  }
+
+  const now = performance.now();
+  const elapsed = now - driftInputState.lastSendTime;
+  const discreteEdge = buttonsChanged || snappedZero || (ctrl.driftMode !== 'slide' && steerDelta > 0);
+
+  if (forceImmediate || discreteEdge || elapsed >= INPUT_MIN_INTERVAL_MS) {
+    if (driftInputState.pendingTimer) {
+      clearTimeout(driftInputState.pendingTimer);
+      driftInputState.pendingTimer = null;
+    }
+    driftInputState.lastSendTime = now;
+    driftInputState.lastSentSteer = Number(qSteer.toFixed(3));
+    driftInputState.lastSentDrift = drift;
+    driftInputState.lastSentNitro = nitro;
+    driftInputState.pendingDropOil = false;
+
+    sendWs({
+      t: 'input',
+      input: {
+        steer: driftInputState.lastSentSteer,
+        drift,
+        nitro,
+        dropOil
+      }
+    });
+  } else if (!driftInputState.pendingTimer) {
+    driftInputState.pendingTimer = window.setTimeout(() => {
+      driftInputState.pendingTimer = null;
+      flushDriftInput(true);
+    }, INPUT_MIN_INTERVAL_MS - elapsed);
+  }
+}
+
+function resetDriftInputs() {
+  driftTouchState.left = false;
+  driftTouchState.right = false;
+  driftTouchState.drift = false;
+  driftTouchState.nitro = false;
+  driftActivePointers.clear();
+  driftInputState.slideTouchId = null;
+  driftInputState.slidePointerId = null;
+  driftInputState.slideSteerTarget = 0;
+  driftInputState.smoothSteer = 0;
+  driftInputState.pendingDropOil = false;
+  if (driftInputState.pendingTimer) {
+    clearTimeout(driftInputState.pendingTimer);
+    driftInputState.pendingTimer = null;
+  }
+  syncDriftTouchVisuals();
+  renderDriftSlideVisual(0, false);
+  dom.btnDriftItem.classList.remove('is-pressed');
+  flushDriftInput(true);
+}
+
+function triggerDriftItem() {
+  if (!ctrl.driftHeldItem || ctrl.session?.scene !== 'playing') return;
+  driftInputState.pendingDropOil = true;
+  triggerHaptic(25);
+  flushDriftInput(true);
+}
+
+function evaluateDriftTouches(touchList) {
+  const next = { left: false, right: false, drift: false, nitro: false };
+  let itemTouched = false;
+  const isSlide = ctrl.driftMode === 'slide';
+  const steerRect = !isSlide ? dom.driftTouchCluster.getBoundingClientRect() : null;
+  const slideRect = isSlide ? dom.driftSlideCluster.getBoundingClientRect() : null;
+
+  let activeSlideTouch = null;
+  if (isSlide && driftInputState.slideTouchId !== null) {
+    for (let i = 0; i < touchList.length; i += 1) {
+      if (touchList[i].identifier === driftInputState.slideTouchId) {
+        activeSlideTouch = touchList[i];
+        break;
+      }
+    }
+    if (!activeSlideTouch) {
+      driftInputState.slideTouchId = null;
+    }
+  }
+
+  for (let i = 0; i < touchList.length; i += 1) {
+    const t = touchList[i];
+
+    if (isSlide) {
+      if (activeSlideTouch && t.identifier === activeSlideTouch.identifier) continue;
+      if (
+        !activeSlideTouch &&
+        slideRect &&
+        t.clientX >= slideRect.left &&
+        t.clientX <= slideRect.right &&
+        t.clientY >= slideRect.top &&
+        t.clientY <= slideRect.bottom
+      ) {
+        driftInputState.slideTouchId = t.identifier;
+        activeSlideTouch = t;
+        continue;
+      }
+    } else if (
+      steerRect &&
+      t.clientX >= steerRect.left &&
+      t.clientX <= steerRect.right &&
+      t.clientY >= steerRect.top &&
+      t.clientY <= steerRect.bottom
+    ) {
+      // Zona belok KIRI/KANAN tanpa celah mati agar geseran jempol lancar.
+      const midX = steerRect.left + steerRect.width * 0.5;
+      if (t.clientX < midX) next.left = true;
+      else next.right = true;
+      continue;
+    }
+
+    const hit = document.elementFromPoint(t.clientX, t.clientY);
+    const btn = hit ? hit.closest('[data-drift-ctrl]') : null;
+    if (!btn) continue;
+    const control = btn.dataset.driftCtrl;
+    if (control === 'left' && !isSlide) next.left = true;
+    else if (control === 'right' && !isSlide) next.right = true;
+    else if (control === 'drift') next.drift = true;
+    else if (control === 'nitro') next.nitro = true;
+    else if (control === 'item') itemTouched = true;
+  }
+
+  if (isSlide) {
+    if (activeSlideTouch) {
+      driftInputState.slideSteerTarget = computeDriftSlideSteerFromX(activeSlideTouch.clientX);
+      renderDriftSlideVisual(driftInputState.slideSteerTarget, true);
+    } else if (driftInputState.slideSteerTarget !== 0 || dom.driftSlideCluster.classList.contains('is-dragging')) {
+      driftInputState.slideSteerTarget = 0;
+      renderDriftSlideVisual(0, false);
+    }
+  }
+
+  if (itemTouched && ctrl.driftHeldItem && !dom.btnDriftItem.classList.contains('is-pressed')) {
+    dom.btnDriftItem.classList.add('is-pressed');
+    triggerDriftItem();
+  } else if (!itemTouched) {
+    dom.btnDriftItem.classList.remove('is-pressed');
+  }
+
+  driftTouchState.left = next.left;
+  driftTouchState.right = next.right;
+  driftTouchState.drift = next.drift;
+  driftTouchState.nitro = next.nitro;
+  syncDriftTouchVisuals();
+}
+
+dom.btnDriftMode.addEventListener('click', () => {
+  triggerHaptic(14);
+  ctrl.driftMode = ctrl.driftMode === 'slide' ? 'touch' : 'slide';
+  storageSet(localStorage, STORAGE_DRIFT_MODE_KEY, ctrl.driftMode);
+  resetDriftInputs();
+  syncDriftModeUi();
+});
+
+dom.driftPadSurface.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  requestWakeLock();
+  evaluateDriftTouches(e.touches);
+  flushDriftInput(true);
+}, { passive: false });
+
+dom.driftPadSurface.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  evaluateDriftTouches(e.touches);
+  flushDriftInput(false);
+}, { passive: false });
+
+function handleDriftTouchEnd(e) {
+  e.preventDefault();
+  evaluateDriftTouches(e.touches);
+  flushDriftInput(true);
+}
+dom.driftPadSurface.addEventListener('touchend', handleDriftTouchEnd, { passive: false });
+dom.driftPadSurface.addEventListener('touchcancel', handleDriftTouchEnd, { passive: false });
+
+function recomputeDriftMousePointers() {
+  driftTouchState.left = false;
+  driftTouchState.right = false;
+  driftTouchState.drift = false;
+  driftTouchState.nitro = false;
+  for (const control of driftActivePointers.values()) {
+    if (control in driftTouchState) driftTouchState[control] = true;
+  }
+  syncDriftTouchVisuals();
+  flushDriftInput(true);
+}
+
+dom.driftPadSurface.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch') return;
+  if (ctrl.driftMode === 'slide' && e.target.closest('#drift-slide-cluster')) {
+    e.preventDefault();
+    driftInputState.slidePointerId = e.pointerId;
+    driftInputState.slideSteerTarget = computeDriftSlideSteerFromX(e.clientX);
+    renderDriftSlideVisual(driftInputState.slideSteerTarget, true);
+    flushDriftInput(true);
+    return;
+  }
+  const btn = e.target.closest('[data-drift-ctrl]');
+  if (!btn) return;
+  const control = btn.dataset.driftCtrl;
+  if (control === 'item') {
+    triggerDriftItem();
+    return;
+  }
+  driftActivePointers.set(e.pointerId, control);
+  recomputeDriftMousePointers();
+});
+
+window.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') return;
+  if (driftInputState.slidePointerId !== null && e.pointerId === driftInputState.slidePointerId) {
+    driftInputState.slideSteerTarget = computeDriftSlideSteerFromX(e.clientX);
+    renderDriftSlideVisual(driftInputState.slideSteerTarget, true);
+    flushDriftInput(false);
+  }
+});
+
+function handleDriftPointerUp(e) {
+  if (e.pointerType === 'touch') return;
+  if (driftInputState.slidePointerId !== null && e.pointerId === driftInputState.slidePointerId) {
+    driftInputState.slidePointerId = null;
+    driftInputState.slideSteerTarget = 0;
+    renderDriftSlideVisual(0, false);
+    flushDriftInput(true);
+  }
+  if (driftActivePointers.delete(e.pointerId)) {
+    recomputeDriftMousePointers();
+  }
+}
+window.addEventListener('pointerup', handleDriftPointerUp);
+window.addEventListener('pointercancel', handleDriftPointerUp);
+
+window.addEventListener('contextmenu', (e) => {
+  if (
+    ctrl.layout === 'arena' ||
+    ctrl.layout === 'drift' ||
+    ctrl.layout === 'platformer' ||
+    ctrl.layout === 'chained'
+  ) {
+    e.preventDefault();
+  }
+});
+
+const portraitQuery = window.matchMedia ? window.matchMedia('(orientation: portrait)') : null;
+const onPortraitChange = (e) => {
+  if (
+    e.matches &&
+    (ctrl.layout === 'arena' ||
+      ctrl.layout === 'drift' ||
+      ctrl.layout === 'platformer' ||
+      ctrl.layout === 'chained')
+  ) {
+    releaseAllInputs();
+  }
+};
+if (portraitQuery && typeof portraitQuery.addEventListener === 'function') {
+  portraitQuery.addEventListener('change', onPortraitChange);
+} else if (portraitQuery && typeof portraitQuery.addListener === 'function') {
+  portraitQuery.addListener(onPortraitChange);
+}
+
+// ============================================================
+// TAHAP 3: PILIH 2 PEMAIN, BARA & TIRTA, PENYEMANGAT
+// ============================================================
+
+const btTouchState = { left: false, right: false, jump: false, action: false };
+const btSentState = { left: false, right: false, jump: false, action: false };
+const btMousePointers = new Map();
+
+function syncBtControllerTheme(role) {
+  ctrl.btRole = role === 'tirta' ? 'tirta' : 'bara';
+  document.body.dataset.btRole = ctrl.layout === 'platformer' ? ctrl.btRole : '';
+  if (dom.btRolePill) {
+    dom.btRolePill.textContent = ctrl.btRole === 'tirta' ? 'TIRTA' : 'BARA';
+  }
+}
+
+function getBtAssignedRoleFromSession() {
+  const s = ctrl.session;
+  const self = ctrl.self;
+  if (!s || !self) return 'bara';
+  const roles = s.gameConfig?.roles || {};
+  if (roles[self.id] === 'tirta') return 'tirta';
+  if (roles[self.id] === 'bara') return 'bara';
+  const activeIds = Array.isArray(s.activePlayerIds) ? s.activePlayerIds : [];
+  return activeIds[1] === self.id ? 'tirta' : 'bara';
+}
+
+function renderPickPairView() {
+  const s = ctrl.session;
+  if (!s || !dom.ctrlPickPairList) return;
+  const connected = (s.players || []).filter((p) => p && p.connected);
+  const activeIds = Array.isArray(s.activePlayerIds) ? s.activePlayerIds : [];
+  const roles = s.gameConfig?.roles || {};
+
+  dom.ctrlPickPairList.innerHTML = '';
+  for (const p of connected) {
+    const role = roles[p.id] || (activeIds[0] === p.id ? 'bara' : activeIds[1] === p.id ? 'tirta' : '');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ctrl-pair-btn';
+    if (role === 'bara') btn.classList.add('is-bara');
+    else if (role === 'tirta') btn.classList.add('is-tirta');
+
+    const top = document.createElement('div');
+    top.className = 'ctrl-pair-top';
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'ctrl-pair-name';
+    nameSpan.textContent = p.id === ctrl.playerId ? `${p.name} (Kamu)` : p.name;
+
+    const badgeSpan = document.createElement('span');
+    badgeSpan.className = 'ctrl-pair-badge';
+    badgeSpan.textContent = role === 'bara' ? 'BARA' : role === 'tirta' ? 'TIRTA' : 'SORAK';
+
+    top.appendChild(nameSpan);
+    top.appendChild(badgeSpan);
+
+    const meta = document.createElement('span');
+    meta.className = 'ctrl-pair-meta';
+    meta.textContent = `Main kuil: ${Number(p.baraTirtaPlays) || 0}x`;
+
+    btn.appendChild(top);
+    btn.appendChild(meta);
+    btn.addEventListener('click', () => {
+      triggerHaptic(14);
+      sendWs({ t: 'host_action', action: 'toggle_pair_player', playerId: p.id });
+    });
+    dom.ctrlPickPairList.appendChild(btn);
+  }
+
+  if (dom.btnCtrlPairSwap) {
+    dom.btnCtrlPairSwap.disabled = activeIds.length !== 2;
+  }
+  if (dom.btnCtrlPairConfirm) {
+    const validCount = activeIds.filter((id) => connected.some((p) => p.id === id)).length;
+    dom.btnCtrlPairConfirm.disabled = validCount !== 2;
+  }
+}
+
+function renderPlatformerHud() {
+  const gs = ctrl.gameState || {};
+  const role = gs.role || getBtAssignedRoleFromSession();
+  syncBtControllerTheme(role);
+
+  if (dom.btCtrlLevel) {
+    dom.btCtrlLevel.textContent = gs.levelName || (gs.levelId ? `Lv.${gs.levelId}` : 'Lv.1');
+  }
+  if (dom.btCtrlGems) {
+    const got = Number.isFinite(gs.gemsGot) ? gs.gemsGot : 0;
+    const total = Number.isFinite(gs.gemsTotal) ? gs.gemsTotal : 0;
+    dom.btCtrlGems.textContent = `${got}/${total} Permata`;
+  }
+  if (dom.btnBtAction) {
+    dom.btnBtAction.classList.toggle('is-near-lever', Boolean(gs.nearLever));
+  }
+}
+
+function renderCheerView() {
+  const s = ctrl.session;
+  if (!s) return;
+  const activeIds = Array.isArray(s.activePlayerIds) ? s.activePlayerIds : [];
+  const roles = s.gameConfig?.roles || {};
+  const players = s.players || [];
+  const baraP = players.find((p) => p && (roles[p.id] === 'bara' || activeIds[0] === p.id));
+  const tirtaP = players.find((p) => p && (roles[p.id] === 'tirta' || activeIds[1] === p.id));
+  if (dom.cheerSub && baraP && tirtaP) {
+    dom.cheerSub.textContent = `Dukung ${baraP.name} (Bara) & ${tirtaP.name} (Tirta) lewat layar utama!`;
+  }
+}
+
+function syncBtTouchVisuals() {
+  dom.btnBtLeft?.classList.toggle('is-pressed', btTouchState.left);
+  dom.btnBtRight?.classList.toggle('is-pressed', btTouchState.right);
+  dom.btnBtAction?.classList.toggle('is-pressed', btTouchState.action);
+  dom.btnBtJump?.classList.toggle('is-pressed', btTouchState.jump);
+}
+
+function flushBtInput(force = false) {
+  if (ctrl.layout !== 'platformer' && !force) return;
+  const changed =
+    btTouchState.left !== btSentState.left ||
+    btTouchState.right !== btSentState.right ||
+    btTouchState.jump !== btSentState.jump ||
+    btTouchState.action !== btSentState.action;
+  if (!changed && !force) return;
+
+  if (!btSentState.jump && btTouchState.jump) triggerHaptic(16);
+  if (!btSentState.action && btTouchState.action) triggerHaptic(14);
+
+  btSentState.left = btTouchState.left;
+  btSentState.right = btTouchState.right;
+  btSentState.jump = btTouchState.jump;
+  btSentState.action = btTouchState.action;
+
+  sendWs({
+    t: 'input',
+    layout: 'platformer',
+    input: {
+      left: btTouchState.left,
+      right: btTouchState.right,
+      jump: btTouchState.jump,
+      action: btTouchState.action
+    }
+  });
+}
+
+function resetBtInputs() {
+  btMousePointers.clear();
+  const hadAny = btTouchState.left || btTouchState.right || btTouchState.jump || btTouchState.action;
+  btTouchState.left = false;
+  btTouchState.right = false;
+  btTouchState.jump = false;
+  btTouchState.action = false;
+  syncBtTouchVisuals();
+  if (hadAny) flushBtInput(true);
+}
+
+function pointInRect(x, y, rect) {
+  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+}
+
+function evaluateBtTouches(touchList) {
+  const next = { left: false, right: false, jump: false, action: false };
+  const dpadRect = dom.btDpadZone?.getBoundingClientRect();
+  const actionRect = dom.btnBtAction?.getBoundingClientRect();
+  const jumpRect = dom.btnBtJump?.getBoundingClientRect();
+
+  for (let i = 0; i < touchList.length; i += 1) {
+    const t = touchList[i];
+    const x = t.clientX;
+    const y = t.clientY;
+    if (dpadRect && pointInRect(x, y, dpadRect)) {
+      if (x < dpadRect.left + dpadRect.width * 0.5) next.left = true;
+      else next.right = true;
+    }
+    if (actionRect && pointInRect(x, y, actionRect)) {
+      next.action = true;
+    }
+    if (jumpRect && pointInRect(x, y, jumpRect)) {
+      next.jump = true;
+    }
+  }
+
+  btTouchState.left = next.left;
+  btTouchState.right = next.right;
+  btTouchState.action = next.action;
+  btTouchState.jump = next.jump;
+  syncBtTouchVisuals();
+}
+
+function recomputeBtMousePointers() {
+  btTouchState.left = false;
+  btTouchState.right = false;
+  btTouchState.action = false;
+  btTouchState.jump = false;
+  for (const btnName of btMousePointers.values()) {
+    if (btnName in btTouchState) btTouchState[btnName] = true;
+  }
+  syncBtTouchVisuals();
+  flushBtInput(true);
+}
+
+if (dom.btPadSurface) {
+  dom.btPadSurface.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    requestWakeLock();
+    evaluateBtTouches(e.touches);
+    flushBtInput(true);
+  }, { passive: false });
+
+  dom.btPadSurface.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    evaluateBtTouches(e.touches);
+    flushBtInput(false);
+  }, { passive: false });
+
+  const onBtTouchEnd = (e) => {
+    e.preventDefault();
+    evaluateBtTouches(e.touches);
+    flushBtInput(true);
+  };
+  dom.btPadSurface.addEventListener('touchend', onBtTouchEnd, { passive: false });
+  dom.btPadSurface.addEventListener('touchcancel', onBtTouchEnd, { passive: false });
+
+  dom.btPadSurface.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') return;
+    e.preventDefault();
+    requestWakeLock();
+    const dpadRect = dom.btDpadZone?.getBoundingClientRect();
+    if (dpadRect && pointInRect(e.clientX, e.clientY, dpadRect)) {
+      btMousePointers.set(e.pointerId, e.clientX < dpadRect.left + dpadRect.width * 0.5 ? 'left' : 'right');
+    } else if (e.target.closest('#btn-bt-action')) {
+      btMousePointers.set(e.pointerId, 'action');
+    } else if (e.target.closest('#btn-bt-jump')) {
+      btMousePointers.set(e.pointerId, 'jump');
+    }
+    recomputeBtMousePointers();
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
+    const prev = btMousePointers.get(e.pointerId);
+    if (prev !== 'left' && prev !== 'right') return;
+    const dpadRect = dom.btDpadZone?.getBoundingClientRect();
+    if (!dpadRect || !pointInRect(e.clientX, e.clientY, dpadRect)) return;
+    const nextDir = e.clientX < dpadRect.left + dpadRect.width * 0.5 ? 'left' : 'right';
+    if (nextDir !== prev) {
+      btMousePointers.set(e.pointerId, nextDir);
+      recomputeBtMousePointers();
+    }
+  });
+
+  const onBtMouseUp = (e) => {
+    if (e.pointerType === 'touch') return;
+    if (btMousePointers.delete(e.pointerId)) {
+      recomputeBtMousePointers();
+    }
+  };
+  window.addEventListener('pointerup', onBtMouseUp);
+  window.addEventListener('pointercancel', onBtMouseUp);
+}
+
+function resetBtRestartButton() {
+  ctrl.btRestartArmedUntil = 0;
+  if (ctrl.btRestartTimer) {
+    clearTimeout(ctrl.btRestartTimer);
+    ctrl.btRestartTimer = null;
+  }
+  if (dom.btnBtRestart) {
+    dom.btnBtRestart.classList.remove('is-armed');
+    dom.btnBtRestart.textContent = 'Ulang';
+  }
+}
+
+dom.btnBtRestart?.addEventListener('click', () => {
+  const now = Date.now();
+  if (now < ctrl.btRestartArmedUntil) {
+    resetBtRestartButton();
+    triggerHaptic([24, 24]);
+    sendWs({
+      t: 'input',
+      layout: 'platformer',
+      input: {
+        left: btTouchState.left,
+        right: btTouchState.right,
+        jump: btTouchState.jump,
+        action: btTouchState.action,
+        restart: true
+      }
+    });
+    window.setTimeout(() => flushBtInput(true), 60);
+    return;
+  }
+  triggerHaptic(16);
+  ctrl.btRestartArmedUntil = now + 2600;
+  dom.btnBtRestart.classList.add('is-armed');
+  dom.btnBtRestart.textContent = 'Yakin?';
+  ctrl.btRestartTimer = window.setTimeout(resetBtRestartButton, 2600);
+});
+
+dom.btnBtPause?.addEventListener('click', () => {
+  triggerHaptic(16);
+  releaseAllInputs();
+  sendWs({ t: 'pause_toggle' });
+});
+
+// ============================================================
+// RANTAI BERSAMA: KONTROLER KIRI, KANAN, PEGANG, LOMPAT
+// ============================================================
+
+const chTouchState = { left: false, right: false, jump: false, grab: false };
+const chSentState = { left: false, right: false, jump: false, grab: false };
+const chMousePointers = new Map();
+
+function renderChainedHud() {
+  const gs = ctrl.gameState || {};
+  if (dom.chPlayerPill && ctrl.self) {
+    dom.chPlayerPill.textContent = `P${ctrl.self.slot + 1} ${ctrl.self.name}`;
+  }
+  if (dom.chCtrlAlt) {
+    const alt = Number.isFinite(gs.altitude) ? gs.altitude : 0;
+    const maxAlt = Number.isFinite(gs.maxAltitude) ? gs.maxAltitude : 116;
+    dom.chCtrlAlt.textContent = `${alt}m / ${maxAlt}m`;
+  }
+  if (dom.chCtrlStatus) {
+    const cp = Number.isFinite(gs.checkpoint) ? gs.checkpoint : 0;
+    const totalCp = Number.isFinite(gs.totalCheckpoints) ? gs.totalCheckpoints : 3;
+    const lavaText = gs.swept ? 'TERSAPU!' : `Pos ${cp}/${totalCp}`;
+    dom.chCtrlStatus.textContent = lavaText;
+  }
+  if (dom.btnChGrab) {
+    dom.btnChGrab.classList.toggle('is-grabbing', Boolean(gs.grabbing || chTouchState.grab));
+  }
+}
+
+function syncChTouchVisuals() {
+  dom.btnChLeft?.classList.toggle('is-pressed', chTouchState.left);
+  dom.btnChRight?.classList.toggle('is-pressed', chTouchState.right);
+  dom.btnChGrab?.classList.toggle('is-pressed', chTouchState.grab);
+  dom.btnChGrab?.classList.toggle('is-grabbing', Boolean(ctrl.gameState?.grabbing || chTouchState.grab));
+  dom.btnChJump?.classList.toggle('is-pressed', chTouchState.jump);
+}
+
+function flushChInput(force = false) {
+  if (ctrl.layout !== 'chained' && !force) return;
+  const changed =
+    chTouchState.left !== chSentState.left ||
+    chTouchState.right !== chSentState.right ||
+    chTouchState.jump !== chSentState.jump ||
+    chTouchState.grab !== chSentState.grab;
+  if (!changed && !force) return;
+
+  if (!chSentState.jump && chTouchState.jump) triggerHaptic(16);
+  if (!chSentState.grab && chTouchState.grab) triggerHaptic(12);
+
+  chSentState.left = chTouchState.left;
+  chSentState.right = chTouchState.right;
+  chSentState.jump = chTouchState.jump;
+  chSentState.grab = chTouchState.grab;
+
+  sendWs({
+    t: 'input',
+    layout: 'chained',
+    input: {
+      left: chTouchState.left,
+      right: chTouchState.right,
+      jump: chTouchState.jump,
+      grab: chTouchState.grab
+    }
+  });
+}
+
+function resetChInputs() {
+  chMousePointers.clear();
+  const hadAny = chTouchState.left || chTouchState.right || chTouchState.jump || chTouchState.grab;
+  chTouchState.left = false;
+  chTouchState.right = false;
+  chTouchState.jump = false;
+  chTouchState.grab = false;
+  syncChTouchVisuals();
+  if (hadAny) flushChInput(true);
+}
+
+function evaluateChTouches(touchList) {
+  const next = { left: false, right: false, jump: false, grab: false };
+  const dpadRect = dom.chDpadZone?.getBoundingClientRect();
+  const grabRect = dom.btnChGrab?.getBoundingClientRect();
+  const jumpRect = dom.btnChJump?.getBoundingClientRect();
+
+  for (let i = 0; i < touchList.length; i += 1) {
+    const t = touchList[i];
+    const x = t.clientX;
+    const y = t.clientY;
+    if (dpadRect && pointInRect(x, y, dpadRect)) {
+      if (x < dpadRect.left + dpadRect.width * 0.5) next.left = true;
+      else next.right = true;
+    }
+    if (grabRect && pointInRect(x, y, grabRect)) {
+      next.grab = true;
+    }
+    if (jumpRect && pointInRect(x, y, jumpRect)) {
+      next.jump = true;
+    }
+  }
+
+  chTouchState.left = next.left;
+  chTouchState.right = next.right;
+  chTouchState.grab = next.grab;
+  chTouchState.jump = next.jump;
+  syncChTouchVisuals();
+}
+
+function recomputeChMousePointers() {
+  chTouchState.left = false;
+  chTouchState.right = false;
+  chTouchState.grab = false;
+  chTouchState.jump = false;
+  for (const btnName of chMousePointers.values()) {
+    if (btnName in chTouchState) chTouchState[btnName] = true;
+  }
+  syncChTouchVisuals();
+  flushChInput(true);
+}
+
+if (dom.chPadSurface) {
+  dom.chPadSurface.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    requestWakeLock();
+    evaluateChTouches(e.touches);
+    flushChInput(true);
+  }, { passive: false });
+
+  dom.chPadSurface.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    evaluateChTouches(e.touches);
+    flushChInput(false);
+  }, { passive: false });
+
+  const onChTouchEnd = (e) => {
+    e.preventDefault();
+    evaluateChTouches(e.touches);
+    flushChInput(true);
+  };
+  dom.chPadSurface.addEventListener('touchend', onChTouchEnd, { passive: false });
+  dom.chPadSurface.addEventListener('touchcancel', onChTouchEnd, { passive: false });
+
+  dom.chPadSurface.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') return;
+    e.preventDefault();
+    requestWakeLock();
+    const dpadRect = dom.chDpadZone?.getBoundingClientRect();
+    if (dpadRect && pointInRect(e.clientX, e.clientY, dpadRect)) {
+      chMousePointers.set(e.pointerId, e.clientX < dpadRect.left + dpadRect.width * 0.5 ? 'left' : 'right');
+    } else if (e.target.closest('#btn-ch-grab')) {
+      chMousePointers.set(e.pointerId, 'grab');
+    } else if (e.target.closest('#btn-ch-jump')) {
+      chMousePointers.set(e.pointerId, 'jump');
+    }
+    recomputeChMousePointers();
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
+    const prev = chMousePointers.get(e.pointerId);
+    if (prev !== 'left' && prev !== 'right') return;
+    const dpadRect = dom.chDpadZone?.getBoundingClientRect();
+    if (!dpadRect || !pointInRect(e.clientX, e.clientY, dpadRect)) return;
+    const nextDir = e.clientX < dpadRect.left + dpadRect.width * 0.5 ? 'left' : 'right';
+    if (nextDir !== prev) {
+      chMousePointers.set(e.pointerId, nextDir);
+      recomputeChMousePointers();
+    }
+  });
+
+  const onChMouseUp = (e) => {
+    if (e.pointerType === 'touch') return;
+    if (chMousePointers.delete(e.pointerId)) {
+      recomputeChMousePointers();
+    }
+  };
+  window.addEventListener('pointerup', onChMouseUp);
+  window.addEventListener('pointercancel', onChMouseUp);
+}
+
+dom.btnChPause?.addEventListener('click', () => {
+  triggerHaptic(16);
+  releaseAllInputs();
+  sendWs({ t: 'pause_toggle' });
+});
+
+dom.btnCtrlPairSwap?.addEventListener('click', () => {
+  triggerHaptic(14);
+  sendWs({ t: 'host_action', action: 'swap_bara_roles' });
+});
+
+dom.btnCtrlPairConfirm?.addEventListener('click', () => {
+  triggerHaptic([20, 18, 28]);
+  sendWs({ t: 'host_action', action: 'confirm_pair' });
+});
+
+dom.btnCtrlPairBack?.addEventListener('click', () => {
+  triggerHaptic(14);
+  sendWs({ t: 'host_action', action: 'choose_other_game' });
+});
+
+dom.btnSiapSwapRoles?.addEventListener('click', () => {
+  triggerHaptic(14);
+  sendWs({ t: 'host_action', action: 'swap_bara_roles' });
+});
+
+dom.btnSiapRepick?.addEventListener('click', () => {
+  triggerHaptic(14);
+  sendWs({ t: 'host_action', action: 'repick_pair' });
+});
+
+if (dom.cheerGrid) {
+  dom.cheerGrid.addEventListener('click', (e) => {
+    const btn = e.target.closest('.cheer-btn');
+    if (!btn) return;
+    const emoji = btn.dataset.cheerEmoji;
+    if (!emoji) return;
+    const now = Date.now();
+    if (now - ctrl.lastCheerAt < 250) return;
+    ctrl.lastCheerAt = now;
+    triggerHaptic(14);
+    btn.classList.add('is-sent');
+    window.setTimeout(() => btn.classList.remove('is-sent'), 160);
+    sendWs({ t: 'cheer', emoji });
+  });
+}
+
+dom.btnMenuPick?.addEventListener('click', () => {
+  if (dom.btnMenuPick.disabled || !ctrl.session) return;
+  const idx = Math.max(0, Math.min((ctrl.session.catalog?.length || 1) - 1, ctrl.carouselIndex));
+  const game = ctrl.session.catalog[idx];
+  if (!game) return;
+  triggerHaptic([20, 18, 28]);
+  sendWs({ t: 'host_action', action: 'select_game', gameId: game.id });
+});
+
+dom.btnMenuLeave?.addEventListener('click', () => {
+  triggerHaptic(14);
+  sendWs({ t: 'leave' });
+});
+
+dom.btnGuestLeave?.addEventListener('click', () => {
+  triggerHaptic(14);
+  sendWs({ t: 'leave' });
+});
+
+// Tombol Form Join, Lobby, Siap, Pause, Hasil
+[dom.inputRoom, dom.inputName].forEach((inp) => {
+  inp.addEventListener('focus', () => {
+    window.setTimeout(() => inp.scrollIntoView({ behavior: 'smooth', block: 'center' }), 200);
+  });
+});
+
+dom.joinForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const room = dom.inputRoom.value.replace(/\D/g, '').slice(0, 4);
+  const name = dom.inputName.value.replace(/\s+/g, ' ').trim();
+  if (room.length !== 4) {
+    setJoinError('Masukkan kode ruangan 4 digit yang tampil di layar laptop.');
+    dom.inputRoom.focus();
+    return;
+  }
+  if (!name) {
+    setJoinError('Masukkan nama pemain terlebih dahulu.');
+    dom.inputName.focus();
+    return;
+  }
+  if (!ctrl.connected) {
+    setJoinError('Belum terhubung ke server. Tunggu sebentar lalu coba lagi.');
+    return;
+  }
+  setJoinError('');
+  ctrl.roomCode = room;
+  requestWakeLock();
+  sendWs({ t: 'join', playerId: ctrl.playerId, name, roomCode: room });
+});
+
+dom.btnCtrlOpenMenu.addEventListener('click', () => {
+  triggerHaptic(16);
+  sendWs({ t: 'host_action', action: 'open_menu' });
+});
+
+dom.btnCtrlLeave.addEventListener('click', () => {
+  sendWs({ t: 'leave' });
+});
+
+dom.btnSiapR1.addEventListener('click', () => {
+  triggerHaptic(14);
+  sendWs({ t: 'host_action', action: 'set_game_config', rounds: 1 });
+});
+
+dom.btnSiapR3.addEventListener('click', () => {
+  triggerHaptic(14);
+  sendWs({ t: 'host_action', action: 'set_game_config', rounds: 3 });
+});
+
+dom.btnReadyToggle.addEventListener('click', () => {
+  triggerHaptic([16, 18, 22]);
+  sendWs({ t: 'player_ready', ready: !ctrl.self?.ready });
+});
+
+dom.btnHostForceStart.addEventListener('click', () => {
+  triggerHaptic([20, 18, 28]);
+  sendWs({ t: 'host_action', action: 'force_start' });
+});
+
+dom.btnHostChangeGame.addEventListener('click', () => {
+  triggerHaptic(14);
+  sendWs({ t: 'host_action', action: 'choose_other_game' });
+});
+
+dom.btnPadPause.addEventListener('click', () => {
+  triggerHaptic(16);
+  sendWs({ t: 'pause_toggle' });
+});
+
+dom.btnCtrlResume.addEventListener('click', () => {
+  triggerHaptic(14);
+  sendWs({ t: 'pause_toggle' });
+});
+
+dom.btnCtrlQuitMenu.addEventListener('click', () => {
+  if (!ctrl.quitArmed) {
+    ctrl.quitArmed = true;
+    dom.btnCtrlQuitMenu.textContent = 'TEKAN LAGI UNTUK KELUAR';
+    dom.btnCtrlQuitMenu.classList.add('is-armed');
+    triggerHaptic(18);
+    ctrl.quitTimer = window.setTimeout(resetQuitConfirmation, 3000);
+    return;
+  }
+  resetQuitConfirmation();
+  triggerHaptic([20, 18, 28]);
+  sendWs({ t: 'host_action', action: 'choose_other_game' });
+});
+
+dom.btnResAgain.addEventListener('click', () => {
+  triggerHaptic(16);
+  sendWs({ t: 'host_action', action: 'play_again' });
+});
+
+dom.btnResMenu.addEventListener('click', () => {
+  triggerHaptic(16);
+  sendWs({ t: 'host_action', action: 'choose_other_game' });
+});
+
+dom.btnRetryWs.addEventListener('click', connectWebSocket);
+
+window.addEventListener('pagehide', () => {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.close(1000, 'Halaman ditutup');
+  }
+});
+
+resolvePlayerId().then((id) => {
+  ctrl.playerId = id;
+  renderActiveView();
+  connectWebSocket();
+});
