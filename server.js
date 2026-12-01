@@ -128,23 +128,25 @@ const app = express();
 app.set('trust proxy', 1);
 const publicDir = path.join(__dirname, 'public');
 
-app.use((req, res, next) => {
-  if (req.path === '/' || req.path === '/controller' || /\.(html|js|css)$/i.test(req.path)) {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  }
-  next();
-});
-app.use(express.static(publicDir));
-app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three')));
-app.use('/vendor/matter', express.static(path.join(__dirname, 'node_modules', 'matter-js', 'build')));
+if (!IS_VERCEL) {
+  app.use((req, res, next) => {
+    if (req.path === '/' || req.path === '/controller' || /\.(html|js|css)$/i.test(req.path)) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    }
+    next();
+  });
+  app.use(express.static(publicDir));
+  app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three')));
+  app.use('/vendor/matter', express.static(path.join(__dirname, 'node_modules', 'matter-js', 'build')));
 
-app.get('/', (_req, res) => {
-  res.sendFile(path.join(publicDir, 'index.html'));
-});
+  app.get('/', (_req, res) => {
+    res.sendFile(path.join(publicDir, 'index.html'));
+  });
 
-app.get('/controller', (_req, res) => {
-  res.sendFile(path.join(publicDir, 'controller.html'));
-});
+  app.get('/controller', (_req, res) => {
+    res.sendFile(path.join(publicDir, 'controller.html'));
+  });
+}
 
 app.get('/healthz', (_req, res) => {
   res.json({ ok: true, roomCode: ROOM_CODE });

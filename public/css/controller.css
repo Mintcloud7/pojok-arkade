@@ -2017,7 +2017,144 @@ button:disabled {
   }
 }
 
-@media (orientation: landscape) and (max-height: 500px) {
+@media (orientation: landscape) and (max-height: 540px) {
+  .ctrl-shell {
+    gap: 0.35rem;
+    padding:
+      max(0.35rem, env(safe-area-inset-top))
+      max(0.65rem, env(safe-area-inset-right))
+      max(0.35rem, env(safe-area-inset-bottom))
+      max(0.65rem, env(safe-area-inset-left));
+  }
+  .player-bar {
+    min-height: 44px;
+    padding: 0.14rem 0.55rem;
+  }
+  .ctrl-menu-view {
+    overflow: hidden;
+    padding: 0;
+  }
+  .menu-host-box {
+    max-width: 100%;
+    height: 100%;
+    min-height: 0;
+    gap: 6px;
+    justify-content: flex-start;
+  }
+  .menu-ctrl-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    text-align: left;
+  }
+  .menu-ctrl-head .view-title {
+    font-size: 1.12rem;
+    line-height: 1.15;
+    white-space: nowrap;
+  }
+  .menu-ctrl-head .muted-text {
+    font-size: 0.8rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ctrl-menu-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+    align-content: start;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 2px;
+  }
+  .ctrl-menu-card {
+    min-height: 76px;
+    padding: 7px 10px;
+    gap: 3px;
+    border-width: 2.5px;
+    border-left-width: 7px;
+    border-radius: 11px;
+    box-shadow: 0 3px 0 rgba(14, 28, 36, 0.35);
+  }
+  .ctrl-menu-card.is-selected {
+    box-shadow: 0 3px 0 #9E6E04;
+  }
+  .ctrl-menu-card-title {
+    font-size: 0.98rem;
+    line-height: 1.15;
+  }
+  .ctrl-menu-card-note {
+    font-size: 0.74rem;
+  }
+  .ctrl-menu-card-desc {
+    font-size: 0.76rem;
+    line-height: 1.2;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .slide-tag {
+    font-size: 0.74rem;
+  }
+  .menu-ctrl-foot {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    text-align: left;
+  }
+  #menu-select-reason {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 0.8rem;
+    line-height: 1.2;
+  }
+  #btn-menu-pick {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 165px;
+    min-height: 44px;
+    padding: 0.4rem 1rem;
+    font-size: 0.96rem;
+  }
+  #btn-menu-leave {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 44px;
+    padding: 0.4rem 0.85rem;
+    font-size: 0.86rem;
+    white-space: nowrap;
+  }
+  #menu-guest-box {
+    max-width: 680px;
+    padding: 0.85rem 1.1rem;
+    gap: 0.55rem;
+  }
+  #view-siap .card {
+    max-width: 760px;
+    padding: 0.85rem 1.1rem;
+    gap: 0.6rem;
+  }
+  #view-siap .stack-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  #view-siap .stack-actions #btn-ready-toggle {
+    flex: 1.4 1 200px;
+    min-height: 46px;
+  }
+  #view-siap .stack-actions .btn-secondary,
+  #view-siap .stack-actions .btn-ghost {
+    flex: 1 1 140px;
+    min-height: 46px;
+  }
   .cheer-panel {
     max-width: 760px;
     padding: 16px 20px;
@@ -2036,5 +2173,17 @@ button:disabled {
   }
   .bt-hud-strip {
     padding: 0.1rem 0.5rem;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 680px) {
+  #btn-menu-pick {
+    min-width: 136px;
+    padding: 0.4rem 0.75rem;
+    font-size: 0.9rem;
+  }
+  #btn-menu-leave {
+    padding: 0.4rem 0.65rem;
+    font-size: 0.8rem;
   }
 }

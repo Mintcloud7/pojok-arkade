@@ -2,6 +2,11 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "fluid": true,
   "cleanUrls": true,
+  "functions": {
+    "server.js": {
+      "excludeFiles": "public/vendor/**"
+    }
+  },
   "headers": [
     {
       "source": "/(.*\\.(?:html|js|css))",
