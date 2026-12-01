@@ -146,6 +146,9 @@ const dom = {
   siapTrackBox: document.getElementById('siap-track-box'),
   siapTrackGrid: document.getElementById('siap-track-grid'),
   siapTrackGuestNote: document.getElementById('siap-track-guest-note'),
+  siapMapBox: document.getElementById('siap-map-box'),
+  siapMapGrid: document.getElementById('siap-map-grid'),
+  siapMapGuestNote: document.getElementById('siap-map-guest-note'),
   siapBotsBox: document.getElementById('siap-bots-box'),
   siapBotsRow: document.getElementById('siap-bots-row'),
   siapBotsGuestNote: document.getElementById('siap-bots-guest-note'),
@@ -230,6 +233,17 @@ const dom = {
   btnChRight: document.getElementById('btn-ch-right'),
   btnChGrab: document.getElementById('btn-ch-grab'),
   btnChJump: document.getElementById('btn-ch-jump'),
+  viewKitchen: document.getElementById('view-kitchen'),
+  kitHolding: document.getElementById('kit-holding'),
+  kitScore: document.getElementById('kit-score'),
+  kitTimer: document.getElementById('kit-timer'),
+  kitJoyZone: document.getElementById('kit-joy-zone'),
+  kitJoyBase: document.getElementById('kit-joy-base'),
+  kitJoyKnob: document.getElementById('kit-joy-knob'),
+  btnKitGrab: document.getElementById('btn-kit-grab'),
+  kitGrabSub: document.getElementById('kit-grab-sub'),
+  btnKitAction: document.getElementById('btn-kit-action'),
+  kitActionSub: document.getElementById('kit-action-sub'),
   viewCheer: document.getElementById('view-cheer'),
   cheerSub: document.getElementById('cheer-sub'),
   cheerGrid: document.getElementById('cheer-grid'),
@@ -240,6 +254,7 @@ const dom = {
   waitDesc: document.getElementById('wait-desc'),
   waitPoints: document.getElementById('wait-points'),
   btnResAgain: document.getElementById('btn-res-again'),
+  btnResChangeMap: document.getElementById('btn-res-change-map'),
   btnResMenu: document.getElementById('btn-res-menu'),
 
   modalCtrlPause: document.getElementById('modal-ctrl-pause'),
@@ -278,6 +293,7 @@ const ctrl = {
   driftNitroReady: false,
   driftNitroActive: false,
   lastTrackSig: '',
+  lastMapSig: '',
   lastBotsSig: '',
   btRole: 'bara',
   btActiveChapter: 1,
@@ -326,6 +342,7 @@ function handleGameState(state) {
   else if (ctrl.layout === 'drift') renderDriftHud();
   else if (ctrl.layout === 'platformer') renderPlatformerHud();
   else if (ctrl.layout === 'chained') renderChainedHud();
+  else if (ctrl.layout === 'kitchen') renderKitchenHud();
 }
 
 const rtcPeer = new ControllerRtcPeer({
@@ -376,6 +393,9 @@ function handleGameHaptic(kind) {
   else if (kind === 'gem') triggerHaptic([24, 22, 32]);
   else if (kind === 'death') triggerHaptic([90, 40, 120]);
   else if (kind === 'win') triggerHaptic([40, 30, 40, 30, 80]);
+  else if (kind === 'chop_done' || kind === 'wash_done') triggerHaptic([20, 20, 32]);
+  else if (kind === 'serve_ok') triggerHaptic([30, 22, 48]);
+  else if (kind === 'serve_fail' || kind === 'burn_warn') triggerHaptic([70, 35, 90]);
 }
 
 async function requestWakeLock() {
@@ -456,6 +476,7 @@ function renderActiveView() {
   dom.viewDrift.hidden = true;
   dom.viewPlatformer.hidden = true;
   if (dom.viewChained) dom.viewChained.hidden = true;
+  if (dom.viewKitchen) dom.viewKitchen.hidden = true;
   dom.viewCheer.hidden = true;
   dom.viewWait.hidden = true;
   dom.btnPadPause.hidden = true;
@@ -482,7 +503,8 @@ function renderActiveView() {
     ctrl.layout === 'arena' ||
     ctrl.layout === 'drift' ||
     ctrl.layout === 'platformer' ||
-    ctrl.layout === 'chained';
+    ctrl.layout === 'chained' ||
+    ctrl.layout === 'kitchen';
   if (!isGamePad) {
     ctrl.gameState = null;
     dom.body.dataset.btRole = '';
@@ -530,6 +552,12 @@ function renderActiveView() {
     dom.body.dataset.btRole = '';
     if (dom.viewChained) dom.viewChained.hidden = false;
     renderChainedHud();
+    renderPauseModal();
+  } else if (ctrl.layout === 'kitchen') {
+    dom.body.dataset.btRole = '';
+    if (dom.viewKitchen) dom.viewKitchen.hidden = false;
+    dom.btnPadPause.hidden = false;
+    renderKitchenHud();
     renderPauseModal();
   } else if (ctrl.layout === 'penyemangat') {
     dom.viewCheer.hidden = false;
@@ -732,6 +760,49 @@ function renderSiapView() {
     dom.siapTrackBox.hidden = true;
     dom.siapTrackGuestNote.hidden = true;
     ctrl.lastTrackSig = '';
+  }
+
+  const maps = Array.isArray(game.maps) ? game.maps : [];
+  if (game.id === 'dapur-kilat' && maps.length > 0 && dom.siapMapBox && dom.siapMapGrid) {
+    const selectedMapId = s.gameConfig?.mapId || maps[0].id;
+    const selectedMapObj = maps.find((m) => m.id === selectedMapId) || maps[0];
+    if (isHost) {
+      dom.siapMapBox.hidden = false;
+      if (dom.siapMapGuestNote) dom.siapMapGuestNote.hidden = true;
+      const mapSig = `${maps.map((m) => m.id).join(',')}:${selectedMapId}`;
+      if (ctrl.lastMapSig !== mapSig) {
+        ctrl.lastMapSig = mapSig;
+        dom.siapMapGrid.innerHTML = '';
+        for (const m of maps) {
+          const isSel = m.id === selectedMapId;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `ctrl-track-btn${isSel ? ' is-selected' : ''}`;
+          btn.style.setProperty('--track-accent', m.accent || '#A84B0E');
+          btn.setAttribute('role', 'radio');
+          btn.setAttribute('aria-checked', String(isSel));
+          btn.innerHTML = '<strong></strong><span></span>';
+          btn.querySelector('strong').textContent = m.name;
+          btn.querySelector('span').textContent = m.tag;
+          btn.addEventListener('click', () => {
+            triggerHaptic(14);
+            sendWs({ t: 'host_action', action: 'set_game_config', mapId: m.id });
+          });
+          dom.siapMapGrid.appendChild(btn);
+        }
+      }
+    } else {
+      ctrl.lastMapSig = '';
+      dom.siapMapBox.hidden = true;
+      if (dom.siapMapGuestNote) {
+        dom.siapMapGuestNote.hidden = false;
+        dom.siapMapGuestNote.textContent = `Peta dipilih Kapten: ${selectedMapObj.name} (${selectedMapObj.tag})`;
+      }
+    }
+  } else {
+    if (dom.siapMapBox) dom.siapMapBox.hidden = true;
+    if (dom.siapMapGuestNote) dom.siapMapGuestNote.hidden = true;
+    ctrl.lastMapSig = '';
   }
 
   const levels = Array.isArray(game.levels) ? game.levels : [];
@@ -1015,6 +1086,10 @@ function renderWaitView() {
     dom.waitPoints.hidden = false;
 
     dom.btnResAgain.hidden = !ctrl.self.isHost;
+    if (dom.btnResChangeMap) {
+      dom.btnResChangeMap.hidden = !(ctrl.self.isHost && res.gameId === 'dapur-kilat');
+    }
+    dom.btnResMenu.textContent = res.gameId === 'dapur-kilat' ? 'KEMBALI KE HUB' : 'PILIH GAME LAIN';
     dom.btnResMenu.hidden = !ctrl.self.isHost;
   } else {
     if (s.scene === 'pick_pair') {
@@ -1032,6 +1107,7 @@ function renderWaitView() {
     }
     dom.waitPoints.hidden = true;
     dom.btnResAgain.hidden = true;
+    if (dom.btnResChangeMap) dom.btnResChangeMap.hidden = true;
     dom.btnResMenu.hidden = true;
   }
 }
@@ -1249,6 +1325,7 @@ function releaseAllInputs() {
   resetDriftInputs();
   resetBtInputs();
   resetChInputs();
+  resetKitchenInputs();
   resetBtRestartButton();
 }
 
@@ -2307,6 +2384,256 @@ dom.btnChPause?.addEventListener('click', () => {
   sendWs({ t: 'pause_toggle' });
 });
 
+// Kontroller DAPUR KILAT (Joystick kiri + AMBIL/TARUH + AKSI)
+const kitInputState = {
+  x: 0,
+  y: 0,
+  grab: false,
+  action: false,
+  lastSentX: 0,
+  lastSentY: 0,
+  lastSentGrab: false,
+  lastSentAction: false,
+  lastSentTime: 0,
+  pendingTimer: null
+};
+
+let kitJoyTouchId = null;
+let kitJoyCenterX = 0;
+let kitJoyCenterY = 0;
+let kitJoyMaxRadius = 60;
+let kitMouseJoyActive = false;
+const kitGrabTouchIds = new Set();
+const kitActionTouchIds = new Set();
+
+function renderKitchenHud() {
+  const st = ctrl.gameState;
+  if (dom.kitHolding) {
+    dom.kitHolding.textContent = st?.holdingLabel || 'Tangan Kosong';
+  }
+  if (dom.kitScore) {
+    dom.kitScore.textContent = `Skor ${st ? Number(st.score) || 0 : 0}`;
+  }
+  if (dom.kitTimer) {
+    const sec = Math.max(0, Number(st ? st.timeLeftSec : 180) || 0);
+    const m = Math.floor(sec / 60);
+    const rem = sec % 60;
+    dom.kitTimer.textContent = `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  }
+  if (dom.kitGrabSub) {
+    dom.kitGrabSub.textContent = st?.grabHint || 'Ambil / Taruh';
+  }
+  if (dom.kitActionSub) {
+    dom.kitActionSub.textContent = st?.actionHint || 'Tahan: Potong / Cuci';
+  }
+  if (dom.btnKitAction) {
+    dom.btnKitAction.classList.toggle('is-ready', Boolean(st?.canAction));
+  }
+}
+
+function setKitchenJoyVisual(nx, ny) {
+  if (!dom.kitJoyKnob) return;
+  const px = nx * kitJoyMaxRadius * 0.72;
+  const py = ny * kitJoyMaxRadius * 0.72;
+  dom.kitJoyKnob.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
+}
+
+function flushKitchenInput(forceImmediate = false) {
+  if ((!ctrl.connected && !rtcPeer.isOpen()) || !ctrl.joined || ctrl.layout !== 'kitchen') return;
+
+  const qx = quantize(kitInputState.x);
+  const qy = quantize(kitInputState.y);
+  const grab = kitInputState.grab;
+  const action = kitInputState.action;
+
+  const changed =
+    qx !== kitInputState.lastSentX ||
+    qy !== kitInputState.lastSentY ||
+    grab !== kitInputState.lastSentGrab ||
+    action !== kitInputState.lastSentAction;
+  if (!changed) return;
+
+  const now = performance.now();
+  const elapsed = now - kitInputState.lastSentTime;
+  const discreteEdge =
+    grab !== kitInputState.lastSentGrab ||
+    action !== kitInputState.lastSentAction ||
+    (qx === 0 && qy === 0);
+
+  if (forceImmediate || discreteEdge || elapsed >= INPUT_MIN_INTERVAL_MS) {
+    if (kitInputState.pendingTimer) {
+      clearTimeout(kitInputState.pendingTimer);
+      kitInputState.pendingTimer = null;
+    }
+    kitInputState.lastSentX = qx;
+    kitInputState.lastSentY = qy;
+    kitInputState.lastSentGrab = grab;
+    kitInputState.lastSentAction = action;
+    kitInputState.lastSentTime = now;
+
+    sendRealtimeInput(
+      { t: 'input', layout: 'kitchen', input: { x: qx, y: qy, grab, action } },
+      { discrete: discreteEdge }
+    );
+  } else if (!kitInputState.pendingTimer) {
+    kitInputState.pendingTimer = window.setTimeout(() => {
+      kitInputState.pendingTimer = null;
+      flushKitchenInput(true);
+    }, INPUT_MIN_INTERVAL_MS - elapsed);
+  }
+}
+
+function resetKitchenInputs() {
+  kitJoyTouchId = null;
+  kitMouseJoyActive = false;
+  kitGrabTouchIds.clear();
+  kitActionTouchIds.clear();
+  setKitchenJoyVisual(0, 0);
+  dom.btnKitGrab?.classList.remove('is-pressed');
+  dom.btnKitAction?.classList.remove('is-pressed');
+  const hadAny =
+    kitInputState.x !== 0 || kitInputState.y !== 0 || kitInputState.grab || kitInputState.action;
+  kitInputState.x = 0;
+  kitInputState.y = 0;
+  kitInputState.grab = false;
+  kitInputState.action = false;
+  if (hadAny) flushKitchenInput(true);
+}
+
+function updateKitchenJoyPoint(clientX, clientY) {
+  const dx = clientX - kitJoyCenterX;
+  const dy = clientY - kitJoyCenterY;
+  const dist = Math.hypot(dx, dy);
+  let nx = 0;
+  let ny = 0;
+  if (dist > 0) {
+    const norm = Math.min(dist, kitJoyMaxRadius) / kitJoyMaxRadius;
+    if (norm >= JOYSTICK_DEADZONE) {
+      const scaled = (norm - JOYSTICK_DEADZONE) / (1 - JOYSTICK_DEADZONE);
+      nx = (dx / dist) * scaled;
+      ny = (dy / dist) * scaled;
+    }
+  }
+  setKitchenJoyVisual(nx, ny);
+  kitInputState.x = nx;
+  kitInputState.y = ny;
+  flushKitchenInput(false);
+}
+
+function startKitchenJoyAt(clientX, clientY) {
+  if (!dom.kitJoyBase) return;
+  const rect = dom.kitJoyBase.getBoundingClientRect();
+  kitJoyCenterX = rect.left + rect.width * 0.5;
+  kitJoyCenterY = rect.top + rect.height * 0.5;
+  kitJoyMaxRadius = Math.max(40, rect.width * 0.45);
+  updateKitchenJoyPoint(clientX, clientY);
+}
+
+function endKitchenJoy() {
+  kitJoyTouchId = null;
+  kitMouseJoyActive = false;
+  setKitchenJoyVisual(0, 0);
+  kitInputState.x = 0;
+  kitInputState.y = 0;
+  flushKitchenInput(true);
+}
+
+if (dom.kitJoyZone) {
+  dom.kitJoyZone.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    requestWakeLock();
+    if (kitJoyTouchId !== null) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    kitJoyTouchId = t.identifier;
+    startKitchenJoyAt(t.clientX, t.clientY);
+  }, { passive: false });
+
+  dom.kitJoyZone.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (kitJoyTouchId === null) return;
+    for (const t of e.changedTouches) {
+      if (t.identifier === kitJoyTouchId) {
+        updateKitchenJoyPoint(t.clientX, t.clientY);
+        break;
+      }
+    }
+  }, { passive: false });
+
+  const onKitJoyEnd = (e) => {
+    e.preventDefault();
+    if (kitJoyTouchId === null) return;
+    for (const t of e.changedTouches) {
+      if (t.identifier === kitJoyTouchId) {
+        endKitchenJoy();
+        break;
+      }
+    }
+  };
+  dom.kitJoyZone.addEventListener('touchend', onKitJoyEnd, { passive: false });
+  dom.kitJoyZone.addEventListener('touchcancel', onKitJoyEnd, { passive: false });
+
+  dom.kitJoyZone.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    kitMouseJoyActive = true;
+    startKitchenJoyAt(e.clientX, e.clientY);
+  });
+}
+
+function bindKitchenHoldBtn(btnEl, touchSet, keyName) {
+  if (!btnEl) return;
+  btnEl.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    requestWakeLock();
+    for (const t of e.changedTouches) touchSet.add(t.identifier);
+    if (!kitInputState[keyName]) triggerHaptic(14);
+    btnEl.classList.add('is-pressed');
+    kitInputState[keyName] = true;
+    flushKitchenInput(true);
+  }, { passive: false });
+
+  const onEnd = (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) touchSet.delete(t.identifier);
+    if (touchSet.size === 0) {
+      btnEl.classList.remove('is-pressed');
+      kitInputState[keyName] = false;
+      flushKitchenInput(true);
+    }
+  };
+  btnEl.addEventListener('touchend', onEnd, { passive: false });
+  btnEl.addEventListener('touchcancel', onEnd, { passive: false });
+
+  btnEl.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (!kitInputState[keyName]) triggerHaptic(14);
+    btnEl.classList.add('is-pressed');
+    kitInputState[keyName] = true;
+    flushKitchenInput(true);
+  });
+}
+
+bindKitchenHoldBtn(dom.btnKitGrab, kitGrabTouchIds, 'grab');
+bindKitchenHoldBtn(dom.btnKitAction, kitActionTouchIds, 'action');
+
+window.addEventListener('mousemove', (e) => {
+  if (kitMouseJoyActive) updateKitchenJoyPoint(e.clientX, e.clientY);
+});
+
+window.addEventListener('mouseup', () => {
+  if (kitMouseJoyActive) endKitchenJoy();
+  if (kitInputState.grab && kitGrabTouchIds.size === 0) {
+    dom.btnKitGrab?.classList.remove('is-pressed');
+    kitInputState.grab = false;
+    flushKitchenInput(true);
+  }
+  if (kitInputState.action && kitActionTouchIds.size === 0) {
+    dom.btnKitAction?.classList.remove('is-pressed');
+    kitInputState.action = false;
+    flushKitchenInput(true);
+  }
+});
+
 dom.btnCtrlPairSwap?.addEventListener('click', () => {
   triggerHaptic(14);
   sendWs({ t: 'host_action', action: 'swap_bara_roles' });
@@ -2459,6 +2786,11 @@ dom.btnCtrlQuitMenu.addEventListener('click', () => {
 dom.btnResAgain.addEventListener('click', () => {
   triggerHaptic(16);
   sendWs({ t: 'host_action', action: 'play_again' });
+});
+
+dom.btnResChangeMap?.addEventListener('click', () => {
+  triggerHaptic(16);
+  sendWs({ t: 'host_action', action: 'change_map' });
 });
 
 dom.btnResMenu.addEventListener('click', () => {

@@ -164,6 +164,12 @@
         </div>
         <p id="siap-track-guest-note" class="muted-text" hidden></p>
 
+        <div id="siap-map-box" class="rounds-box" hidden>
+          <span class="field-label">Pilih Peta Dapur (Kapten)</span>
+          <div id="siap-map-grid" class="ctrl-track-grid" role="radiogroup" aria-label="Pilih peta dapur"></div>
+        </div>
+        <p id="siap-map-guest-note" class="muted-text" hidden></p>
+
         <div id="siap-bots-box" class="rounds-box" hidden>
           <span class="field-label">Lawan Bot (Kapten)</span>
           <div id="siap-bots-row" class="rounds-row" role="radiogroup" aria-label="Pilih jumlah lawan Bot"></div>
@@ -418,6 +424,41 @@
       </div>
     </section>
 
+    <!-- Layout 5C: Kontroler DAPUR KILAT -->
+    <section id="view-kitchen" class="ctrl-view ctrl-pad kit-layout" aria-label="Kontroler Dapur Kilat" hidden>
+      <div class="arena-telemetry kit-telemetry">
+        <span id="kit-holding" class="buff-pill kit-holding-pill">Tangan Kosong</span>
+        <div class="kit-stats">
+          <span id="kit-score" class="arena-stat">Skor 0</span>
+          <span id="kit-timer" class="arena-stat">03:00</span>
+        </div>
+      </div>
+
+      <div id="kit-pad-surface" class="pad-surface kit-pad-surface">
+        <div id="kit-joy-zone" class="joystick-zone" aria-label="Joystick gerak dapur">
+          <div id="kit-joy-base" class="joystick-base">
+            <span class="joy-tick joy-n" aria-hidden="true"></span>
+            <span class="joy-tick joy-s" aria-hidden="true"></span>
+            <span class="joy-tick joy-w" aria-hidden="true"></span>
+            <span class="joy-tick joy-e" aria-hidden="true"></span>
+            <div id="kit-joy-knob" class="joystick-knob"></div>
+          </div>
+          <span class="zone-hint">GERAK</span>
+        </div>
+
+        <div class="kit-action-zone" aria-label="Tombol masak dapur">
+          <button type="button" id="btn-kit-grab" class="kit-btn kit-btn-grab" aria-label="Ambil atau taruh benda">
+            <span class="kit-btn-title">AMBIL / TARUH</span>
+            <span id="kit-grab-sub" class="kit-btn-sub">Ambil / Taruh</span>
+          </button>
+          <button type="button" id="btn-kit-action" class="kit-btn kit-btn-action" aria-label="Aksi potong atau cuci">
+            <span class="kit-btn-title">AKSI</span>
+            <span id="kit-action-sub" class="kit-btn-sub">Tahan: Potong / Cuci</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
     <!-- Layout 6: PENYEMANGAT (Penonton Bara & Tirta saat >2 pemain) -->
     <section id="view-cheer" class="ctrl-view" aria-labelledby="cheer-title" hidden>
       <div class="card-panel cheer-panel">
@@ -458,6 +499,9 @@
         <div class="stack-actions">
           <button type="button" id="btn-res-again" class="btn btn-primary btn-block" hidden>
             MAIN LAGI
+          </button>
+          <button type="button" id="btn-res-change-map" class="btn btn-secondary btn-block" hidden>
+            GANTI PETA
           </button>
           <button type="button" id="btn-res-menu" class="btn btn-secondary btn-block" hidden>
             PILIH GAME LAIN

@@ -9,7 +9,8 @@ const GAME_LOADERS = {
   'neon-arena': () => import('./games/neon-arena.js'),
   'neon-drift': () => import('./games/neon-drift.js'),
   'bara-tirta': () => import('./games/bara-tirta.js'),
-  'rantai-bersama': () => import('./games/rantai-bersama.js')
+  'rantai-bersama': () => import('./games/rantai-bersama.js'),
+  'dapur-kilat': () => import('./games/dapur-kilat.js')
 };
 
 const dom = {
@@ -50,6 +51,10 @@ const dom = {
   menuRoomCode: document.getElementById('menu-room-code'),
   menuQrUrl: document.getElementById('menu-qr-url'),
   menuQrNote: document.getElementById('menu-qr-note'),
+  menuHowtoCard: document.getElementById('menu-howto-card'),
+  menuHowtoGame: document.getElementById('menu-howto-game'),
+  menuHowtoControls: document.getElementById('menu-howto-controls'),
+  menuHowtoRules: document.getElementById('menu-howto-rules'),
   menuGrid: document.getElementById('menu-grid'),
 
   pregameArt: document.getElementById('pregame-art'),
@@ -62,6 +67,8 @@ const dom = {
   btnRounds3: document.getElementById('btn-rounds-3'),
   pregameTrackWrap: document.getElementById('pregame-track-wrap'),
   pregameTrackGrid: document.getElementById('pregame-track-grid'),
+  pregameMapWrap: document.getElementById('pregame-map-wrap'),
+  pregameMapGrid: document.getElementById('pregame-map-grid'),
   pregameBotsWrap: document.getElementById('pregame-bots-wrap'),
   pregameBotsLabel: document.getElementById('pregame-bots-label'),
   pregameBotsBtns: document.getElementById('pregame-bots-btns'),
@@ -95,8 +102,10 @@ const dom = {
 
   resultGameName: document.getElementById('result-game-name'),
   resultHeadline: document.getElementById('result-headline'),
+  resultCoopSummary: document.getElementById('result-coop-summary'),
   resultTableBody: document.getElementById('result-table-body'),
   btnResultAgain: document.getElementById('btn-result-again'),
+  btnResultChangeMap: document.getElementById('btn-result-change-map'),
   btnResultMenu: document.getElementById('btn-result-menu'),
 
   playerStrip: document.getElementById('player-strip'),
@@ -524,7 +533,7 @@ function handleSessionState(s) {
     const count = connectedPlayers.length;
     if (count < 2) {
       dom.menuHostHint.textContent = s.hostName
-        ? `${s.hostName} (KAPTEN) bisa langsung memilih NEON ARENA atau NEON DRIFT (Solo + Bot), atau tunggu pemain lain memindai QR di kanan.`
+        ? `${s.hostName} (KAPTEN) bisa langsung memilih NEON ARENA atau NEON DRIFT (Solo + Bot), atau tunggu pemain lain memindai QR.`
         : 'Pilih game atau tunggu pemain lain memindai QR.';
     } else {
       dom.menuHostHint.textContent = s.hostName
@@ -558,6 +567,7 @@ function handleSessionState(s) {
       () => net.send({ t: 'host_action', action: 'choose_other_game' }),
       {
         onConfigLevel: (levelIndex) => net.send({ t: 'host_action', action: 'set_game_config', levelIndex }),
+        onConfigMap: (mapId) => net.send({ t: 'host_action', action: 'set_game_config', mapId }),
         onConfigBots: (botCount) => net.send({ t: 'host_action', action: 'set_game_config', botCount }),
         onSwapRoles: () => net.send({ t: 'host_action', action: 'swap_bara_roles' }),
         onRepickPair: () => net.send({ t: 'host_action', action: 'repick_pair' })
@@ -567,7 +577,8 @@ function handleSessionState(s) {
     ui.renderResult(
       s,
       () => net.send({ t: 'host_action', action: 'play_again' }),
-      () => net.send({ t: 'host_action', action: 'choose_other_game' })
+      () => net.send({ t: 'host_action', action: 'choose_other_game' }),
+      () => net.send({ t: 'host_action', action: 'change_map' })
     );
   }
 

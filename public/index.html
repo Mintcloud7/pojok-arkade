@@ -99,24 +99,42 @@
     <section id="scene-menu" class="hub-scene" aria-labelledby="menu-heading" hidden>
       <div class="menu-wrap">
         <div class="menu-header">
-          <div>
+          <div class="menu-head-title">
             <h2 id="menu-heading" class="scene-title">Pilih Game Malam Ini</h2>
             <p id="menu-host-hint" class="panel-note">Kapten menggeser kartu di HP untuk memilih game.</p>
           </div>
-          <aside id="menu-qr-dock" class="menu-qr-dock" aria-label="Kode QR bergabung untuk pemain lain">
-            <div id="menu-qr" class="qr-frame qr-frame-menu" aria-live="polite">
-              <div class="qr-fallback">QR...</div>
-            </div>
-            <div class="menu-qr-meta">
-              <span id="menu-qr-badge" class="menu-qr-badge">GABUNG (1/4)</span>
-              <div class="menu-qr-code-row">
-                <span class="menu-qr-code-label">Kode</span>
-                <strong id="menu-room-code" class="menu-qr-code">----</strong>
+          <div class="menu-top-bar">
+            <aside id="menu-qr-dock" class="menu-qr-dock" aria-label="Kode QR bergabung untuk pemain lain">
+              <div id="menu-qr" class="qr-frame qr-frame-menu" aria-live="polite">
+                <div class="qr-fallback">QR...</div>
               </div>
-              <code id="menu-qr-url" class="menu-qr-url">Mendeteksi IP...</code>
-              <span id="menu-qr-note" class="menu-qr-note">Pindai QR dari HP lain untuk ikut bermain.</span>
-            </div>
-          </aside>
+              <div class="menu-qr-meta">
+                <span id="menu-qr-badge" class="menu-qr-badge">GABUNG (1/4)</span>
+                <div class="menu-qr-code-row">
+                  <span class="menu-qr-code-label">Kode</span>
+                  <strong id="menu-room-code" class="menu-qr-code">----</strong>
+                </div>
+                <code id="menu-qr-url" class="menu-qr-url">Mendeteksi IP...</code>
+                <span id="menu-qr-note" class="menu-qr-note">Pindai QR dari HP lain untuk ikut bermain.</span>
+              </div>
+            </aside>
+            <section id="menu-howto-card" class="menu-howto-card" aria-labelledby="menu-howto-heading" aria-live="polite">
+              <div class="menu-howto-head">
+                <h3 id="menu-howto-heading" class="menu-howto-title">Cara Bermain</h3>
+                <span id="menu-howto-game" class="menu-howto-game">NEON ARENA</span>
+              </div>
+              <div class="menu-howto-body">
+                <div class="menu-howto-item">
+                  <span class="menu-howto-label">Kontrol HP</span>
+                  <p id="menu-howto-controls" class="menu-howto-text"></p>
+                </div>
+                <div class="menu-howto-item">
+                  <span class="menu-howto-label">Aturan &amp; Tujuan</span>
+                  <p id="menu-howto-rules" class="menu-howto-text"></p>
+                </div>
+              </div>
+            </section>
+          </div>
         </div>
         <div id="menu-grid" class="menu-grid" role="list"></div>
       </div>
@@ -168,6 +186,11 @@
           <div id="pregame-track-wrap" class="track-picker" hidden>
             <span class="field-label">Pilih Lintasan Balapan (Kapten)</span>
             <div id="pregame-track-grid" class="pregame-track-grid" role="radiogroup" aria-label="Pilihan lintasan NEON DRIFT"></div>
+          </div>
+
+          <div id="pregame-map-wrap" class="track-picker" hidden>
+            <span class="field-label">Pilih Peta Dapur (Kapten)</span>
+            <div id="pregame-map-grid" class="pregame-map-grid" role="radiogroup" aria-label="Pilihan peta DAPUR KILAT"></div>
           </div>
 
           <div id="pregame-bots-wrap" class="rounds-picker" hidden>
@@ -244,6 +267,7 @@
       <div class="panel result-panel">
         <span id="result-game-name" class="result-kicker">NEON ARENA</span>
         <h2 id="result-headline" class="scene-title">Hasil Pertandingan</h2>
+        <div id="result-coop-summary" class="result-coop-summary" hidden></div>
         <div class="table-wrap">
           <table class="hub-table">
             <thead>
@@ -260,6 +284,7 @@
         </div>
         <div class="result-actions">
           <button type="button" id="btn-result-again" class="btn btn-primary">Main Lagi</button>
+          <button type="button" id="btn-result-change-map" class="btn btn-secondary" hidden>Ganti Peta</button>
           <button type="button" id="btn-result-menu" class="btn btn-secondary">Pilih Game Lain</button>
         </div>
       </div>

@@ -86,6 +86,27 @@ export function getGameSvgIllustration(gameId, _accent) {
         <polygon points="110,18 119,30 110,42 101,30" fill="#FFD166" stroke="#1C2730" stroke-width="2.5"/>
       </svg>`;
   }
+  if (gameId === 'dapur-kilat') {
+    return `
+      <svg class="game-art" viewBox="0 0 220 120" fill="none" aria-hidden="true">
+        <rect x="4" y="4" width="212" height="112" rx="10" fill="#F6ECD9" stroke="#1C2730" stroke-width="3"/>
+        <rect x="14" y="14" width="192" height="24" rx="5" fill="#C9955B" stroke="#1C2730" stroke-width="2.5"/>
+        <rect x="26" y="18" width="44" height="16" rx="3" fill="#E8D5B2" stroke="#1C2730" stroke-width="1.8"/>
+        <circle cx="40" cy="26" r="5" fill="#2E8B57"/>
+        <circle cx="54" cy="26" r="4.5" fill="#D62828"/>
+        <circle cx="106" cy="26" r="10" fill="#3A4652" stroke="#1C2730" stroke-width="2"/>
+        <circle cx="106" cy="26" r="6" fill="#E85D2A"/>
+        <circle cx="146" cy="26" r="10" fill="#FFFFFF" stroke="#475569" stroke-width="2"/>
+        <circle cx="146" cy="26" r="6" fill="#2E8B57"/>
+        <rect x="172" y="17" width="26" height="18" rx="4" fill="#F4B41A" stroke="#1C2730" stroke-width="2"/>
+        <circle cx="64" cy="78" r="17" fill="#FF5A5F" stroke="#1C2730" stroke-width="2.5"/>
+        <circle cx="64" cy="76" r="9.5" fill="#FFFDF8" stroke="#1C2730" stroke-width="2"/>
+        <circle cx="156" cy="78" r="17" fill="#3AA8FF" stroke="#1C2730" stroke-width="2.5"/>
+        <circle cx="156" cy="76" r="9.5" fill="#FFFDF8" stroke="#1C2730" stroke-width="2"/>
+        <circle cx="110" cy="84" r="13" fill="#FFD03B" stroke="#1C2730" stroke-width="2.5"/>
+        <circle cx="110" cy="82" r="7" fill="#FFFDF8" stroke="#1C2730" stroke-width="1.8"/>
+      </svg>`;
+  }
   return `
     <svg class="game-art" viewBox="0 0 220 120" fill="none" aria-hidden="true">
       <rect x="4" y="4" width="212" height="112" rx="10" fill="#2A1C1B" stroke="#1C2730" stroke-width="3"/>
@@ -257,6 +278,14 @@ export class HubUI {
 
     const connectedCount = session.players.filter((p) => p && p.connected).length;
     const activeIdx = idleIdx !== null ? idleIdx : session.highlightedGameIndex;
+    const activeGameDef = session.catalog[activeIdx] || session.catalog[0];
+
+    if (activeGameDef && this.dom.menuHowtoCard) {
+      this.dom.menuHowtoCard.style.setProperty('--howto-accent', activeGameDef.accent || '#145FA8');
+      if (this.dom.menuHowtoGame) this.dom.menuHowtoGame.textContent = activeGameDef.name;
+      if (this.dom.menuHowtoControls) this.dom.menuHowtoControls.textContent = activeGameDef.controlsSummary || '';
+      if (this.dom.menuHowtoRules) this.dom.menuHowtoRules.textContent = activeGameDef.rulesSummary || '';
+    }
 
     session.catalog.forEach((game, idx) => {
       const meetsPlayers = connectedCount >= game.minPlayers;
@@ -418,6 +447,37 @@ export class HubUI {
           `;
           btn.addEventListener('click', () => onConfigTrack(trk.id));
           trackGrid.appendChild(btn);
+        }
+      }
+    }
+
+    // Pilihan peta untuk Dapur Kilat
+    const mapWrap = this.dom.pregameMapWrap;
+    const mapGrid = this.dom.pregameMapGrid;
+    if (mapWrap && mapGrid) {
+      const maps = Array.isArray(game.maps) ? game.maps : [];
+      mapWrap.hidden = game.id !== 'dapur-kilat' || maps.length === 0;
+      if (!mapWrap.hidden) {
+        const selectedMapId = session.gameConfig?.mapId || maps[0].id;
+        const starsMap = session.dapurStars || {};
+        mapGrid.innerHTML = '';
+        for (const m of maps) {
+          const isSel = m.id === selectedMapId;
+          const earnedStars = Number(starsMap[m.id]) || 0;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `hub-track-btn${isSel ? ' is-selected' : ''}`;
+          btn.style.setProperty('--track-accent', m.accent || '#A84B0E');
+          btn.setAttribute('role', 'radio');
+          btn.setAttribute('aria-checked', String(isSel));
+          btn.innerHTML = `
+            <span class="hub-track-tag">${escapeHtml(m.tag)}</span>
+            <strong class="hub-track-name">${escapeHtml(m.name)}</strong>
+            <span class="hub-map-desc">${escapeHtml(m.desc || '')}</span>
+            ${earnedStars > 0 ? `<span class="hub-map-stars">Rekor: ${earnedStars}/3 Bintang</span>` : ''}
+          `;
+          btn.addEventListener('click', () => baraCallbacks?.onConfigMap?.(m.id));
+          mapGrid.appendChild(btn);
         }
       }
     }
@@ -612,7 +672,7 @@ export class HubUI {
     this.dom.btnPregameBack.onclick = onBackMenu;
   }
 
-  renderResult(session, onPlayAgain, onChooseOther) {
+  renderResult(session, onPlayAgain, onChooseOther, onChangeMap) {
     const res = session.lastResult;
     if (!res) return;
 
@@ -631,6 +691,41 @@ export class HubUI {
       this.dom.resultHeadline.textContent = `${summary.winnerName} Juara ${res.gameName}`;
     } else {
       this.dom.resultHeadline.textContent = 'Hasil Pertandingan';
+    }
+
+    const coopBox = this.dom.resultCoopSummary;
+    const isKitchen = res.gameId === 'dapur-kilat';
+    if (coopBox) {
+      coopBox.hidden = !isKitchen;
+      if (isKitchen) {
+        const stars = Math.max(0, Math.min(3, Number(summary.stars) || 0));
+        const starIcons = [0, 1, 2].map((idx) => {
+          const filled = idx < stars;
+          return `<svg class="coop-star-svg" viewBox="0 0 36 36" aria-hidden="true"><polygon points="18,3 22.6,12.5 33,14 25.5,21.2 27.3,31.5 18,26.6 8.7,31.5 10.5,21.2 3,14 13.4,12.5" fill="${filled ? '#F4B41A' : '#CBD5E1'}" stroke="#1C2730" stroke-width="2.4" stroke-linejoin="round"/></svg>`;
+        }).join('');
+        coopBox.innerHTML = `
+          <div class="coop-stars-row">
+            ${starIcons}
+            <span class="coop-stars-label">${stars} / 3 Bintang (${escapeHtml(summary.mapName || 'Dapur')})</span>
+          </div>
+          <div class="coop-stats-row">
+            <div class="coop-stat-box">
+              <span class="coop-stat-label">Skor Bersama</span>
+              <strong class="coop-stat-value">${Number(summary.teamScore) || 0}</strong>
+            </div>
+            <div class="coop-stat-box">
+              <span class="coop-stat-label">Pesanan Sukses</span>
+              <strong class="coop-stat-value">${Number(summary.ordersSuccess) || 0}</strong>
+            </div>
+            <div class="coop-stat-box">
+              <span class="coop-stat-label">Pesanan Gagal</span>
+              <strong class="coop-stat-value">${Number(summary.ordersFailed) || 0}</strong>
+            </div>
+          </div>
+        `;
+      } else {
+        coopBox.innerHTML = '';
+      }
     }
 
     this.dom.resultTableBody.innerHTML = '';
@@ -656,6 +751,11 @@ export class HubUI {
     });
 
     this.dom.btnResultAgain.onclick = onPlayAgain;
+    if (this.dom.btnResultChangeMap) {
+      this.dom.btnResultChangeMap.hidden = !isKitchen;
+      this.dom.btnResultChangeMap.onclick = onChangeMap || null;
+    }
+    this.dom.btnResultMenu.textContent = isKitchen ? 'Kembali ke Hub' : 'Pilih Game Lain';
     this.dom.btnResultMenu.onclick = onChooseOther;
   }
 

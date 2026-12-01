@@ -59,6 +59,7 @@ const DRIFT_TRACKS = [
 ];
 
 const { BARA_TIRTA_LEVELS, BARA_CHAPTERS } = require('./public/js/games/levels.js');
+const { DAPUR_MAPS } = require('./public/js/games/dapur-config.js');
 const BARA_LEVELS = BARA_TIRTA_LEVELS.map((lvl) => ({
   id: lvl.id,
   chapter: lvl.chapter,
@@ -122,6 +123,26 @@ const GAME_CATALOG = [
     unavailableReason: '',
     controlsSummary: 'KIRI/KANAN bergerak, LOMPAT untuk melompat, dan tahan PEGANG di tepi atau dinding untuk menahan rekan yang jatuh.',
     rulesSummary: '2-4 pemain terikat rantai berurutan. Jika salah satu pemain terkena lava, tim langsung gugur dan mengulang dari pos terakhir. Capai puncak bersama untuk menang.'
+  },
+  {
+    id: 'dapur-kilat',
+    name: 'DAPUR KILAT',
+    tagline: 'Masak dan sajikan pesanan bersama di dapur sempit sebelum waktu habis.',
+    minPlayers: 2,
+    maxPlayers: 4,
+    accent: '#A84B0E',
+    controllerLayout: 'kitchen',
+    available: true,
+    unavailableReason: '',
+    maps: DAPUR_MAPS.map((m) => ({
+      id: m.id,
+      name: m.name,
+      tag: m.tag,
+      desc: m.desc,
+      accent: m.accent
+    })),
+    controlsSummary: 'Joystick kiri untuk bergerak, AMBIL / TARUH untuk mengambil atau merakit, tahan AKSI untuk memotong dan mencuci.',
+    rulesSummary: '2-4 pemain berbagi satu dapur selama 3 menit. Sajikan Salad, Sup, dan Burger tepat waktu, cuci piring kotor, dan cegah masakan gosong.'
   }
 ];
 
@@ -317,6 +338,7 @@ function createRoom(code) {
       activePlayerIds: [],
       baraTirtaStars: {},
       baraTirtaNextLevel: 0,
+      dapurStars: {},
       pausedByDisconnect: [],
       pausedByPlayer: null,
       sessionRecords: {},
@@ -579,6 +601,7 @@ function buildPublicSessionState(room, prevScene = room.session.scene) {
     activePlayerIds: [...session.activePlayerIds],
     pregameBots,
     baraTirtaStars: { ...session.baraTirtaStars },
+    dapurStars: { ...session.dapurStars },
     pausedByDisconnect: [...session.pausedByDisconnect],
     pausedByPlayer: session.pausedByPlayer,
     sessionRecords: session.sessionRecords,
@@ -705,6 +728,10 @@ function applySelectGame(room, gameId) {
   } else if (game.id === 'rantai-bersama') {
     session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
     session.gameConfig = {};
+    session.scene = 'pregame';
+  } else if (game.id === 'dapur-kilat') {
+    session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
+    session.gameConfig = { mapId: DAPUR_MAPS[0].id };
     session.scene = 'pregame';
   } else {
     session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
@@ -859,6 +886,10 @@ function handleHostAction(room, msg, fromDisplay) {
         changed = true;
       }
     }
+    if (typeof msg.mapId === 'string' && DAPUR_MAPS.some((m) => m.id === msg.mapId)) {
+      session.gameConfig.mapId = msg.mapId;
+      changed = true;
+    }
     if (msg.botCount !== undefined && gameSupportsBots(session.selectedGameId)) {
       const desired = Number(msg.botCount);
       if (Number.isInteger(desired)) {
@@ -916,6 +947,13 @@ function handleHostAction(room, msg, fromDisplay) {
         session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
         session.gameConfig = {};
         session.scene = 'pregame';
+      } else if (game.id === 'dapur-kilat') {
+        session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
+        if (!DAPUR_MAPS.some((m) => m.id === session.gameConfig?.mapId)) {
+          session.gameConfig = { mapId: DAPUR_MAPS[0].id };
+        }
+        launchActiveGame(room);
+        return;
       } else {
         session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
         session.gameConfig.botCount = clampBotCount(
@@ -923,6 +961,29 @@ function handleHostAction(room, msg, fromDisplay) {
           session.activePlayerIds.length,
           session.gameConfig?.botCount
         );
+        session.scene = 'pregame';
+      }
+      broadcastSessionState(room, prevScene);
+    }
+    return;
+  }
+
+  if (action === 'change_map') {
+    if (session.scene === 'result' && session.selectedGameId === 'dapur-kilat') {
+      purgeOfflineReservedSlots(room);
+      for (const s of room.slots) {
+        if (s) s.ready = false;
+      }
+      session.pausedByDisconnect = [];
+      session.pausedByPlayer = null;
+      const connected = getConnectedPlayers(room);
+      const game = findGameDef('dapur-kilat');
+      if (!game || connected.length < game.minPlayers) {
+        session.scene = 'menu';
+        session.selectedGameId = null;
+        session.activePlayerIds = [];
+      } else {
+        session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
         session.scene = 'pregame';
       }
       broadcastSessionState(room, prevScene);
@@ -1129,12 +1190,12 @@ function handleControllerDisconnect(ws) {
   ws.playerId = null;
   ws.roomCode = null;
 
-  const isChainedActive =
-    session.selectedGameId === 'rantai-bersama' &&
+  const isGraceSlotActive =
+    (session.selectedGameId === 'rantai-bersama' || session.selectedGameId === 'dapur-kilat') &&
     (session.scene === 'playing' || session.scene === 'paused') &&
     session.activePlayerIds.includes(slotObj.id);
 
-  if (isChainedActive) {
+  if (isGraceSlotActive) {
     slotObj.connected = false;
     slotObj.ws = null;
     sendJson(room.displayWs, { t: 'input', playerId: slotObj.id, input: {} });
@@ -1325,7 +1386,7 @@ wss.on('connection', (ws, req) => {
 
       const cleanJoinName = sanitizeName(msg.name, 0);
       const canReclaimByName =
-        session.selectedGameId === 'rantai-bersama' &&
+        (session.selectedGameId === 'rantai-bersama' || session.selectedGameId === 'dapur-kilat') &&
         (session.scene === 'playing' || session.scene === 'paused');
       const existing = room.slots.find((s) => s && s.id === playerId) ||
         (canReclaimByName && cleanJoinName
@@ -1627,6 +1688,19 @@ wss.on('connection', (ws, req) => {
             holderName: 'Kooperatif',
             label: `Lv.${lvlId} (${stars}/3 Bintang)`
           };
+        } else if (game && game.id === 'dapur-kilat' && msg.summary && msg.summary.isCoop) {
+          const mapId = typeof msg.summary.mapId === 'string' ? msg.summary.mapId : DAPUR_MAPS[0].id;
+          const stars = Math.max(0, Math.min(3, Number(msg.summary.stars) || 0));
+          const teamScore = Math.max(0, Number(msg.summary.teamScore) || 0);
+          session.dapurStars[mapId] = Math.max(session.dapurStars[mapId] || 0, stars);
+          const prevRec = session.sessionRecords[game.id];
+          if (!prevRec || teamScore > prevRec.bestScore) {
+            session.sessionRecords[game.id] = {
+              bestScore: teamScore,
+              holderName: msg.summary.mapName || 'Kooperatif',
+              label: `${teamScore} pts (${stars}/3 Bintang)`
+            };
+          }
         } else if (game && msg.summary && Array.isArray(msg.summary.rows) && msg.summary.rows.length > 0) {
           const topRow = msg.summary.rows.find((r) => !r.isBot);
           const prevRec = session.sessionRecords[game.id];
