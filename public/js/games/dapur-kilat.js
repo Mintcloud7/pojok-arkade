@@ -114,6 +114,10 @@ class DapurKilatGame {
     this.stateSyncAccum = 0;
     this.lastSentStateSig = new Map();
     this.phoneControlledIds = new Set();
+    this.tutorialOpen = true;
+    this.tutorialOpenedAt = 0;
+    this.lastHintText = '';
+    this.hudEls = null;
 
     this.keys = { up: false, down: false, left: false, right: false, grab: false, action: false };
     this.boundKeyDown = null;
@@ -135,13 +139,182 @@ class DapurKilatGame {
     this.stateSyncAccum = 0;
     this.lastSentStateSig.clear();
     this.phoneControlledIds.clear();
+    this.tutorialOpen = true;
+    this.tutorialOpenedAt = performance.now();
+    this.lastHintText = '';
     this.keys = { up: false, down: false, left: false, right: false, grab: false, action: false };
 
     const mapId = ctx.config?.mapId || 'dapur-terbuka';
     this.sim = new DapurSimulation(mapId, ctx.players || [], DAPUR_CONFIG);
 
+    this._buildHudOverlay();
     this.bindEvents();
     this.resizeCanvas();
+  }
+
+  _buildHudOverlay() {
+    const host = this.ctx?.hudContainer;
+    if (!host) return;
+    host.innerHTML = '';
+
+    const tools = document.createElement('div');
+    tools.className = 'dk-hud-tools';
+    const guideBtn = document.createElement('button');
+    guideBtn.type = 'button';
+    guideBtn.id = 'dk-btn-guide';
+    guideBtn.className = 'dk-btn-guide';
+    guideBtn.textContent = '? Panduan';
+    guideBtn.addEventListener('click', () => {
+      this._setTutorialOpen(!this.tutorialOpen);
+    });
+    tools.appendChild(guideBtn);
+
+    const liveHintEl = document.createElement('div');
+    liveHintEl.id = 'dk-live-hint';
+    liveHintEl.className = 'dk-live-hint';
+    liveHintEl.hidden = true;
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'dk-tutorial-modal';
+    backdrop.className = 'dk-tutorial-backdrop';
+    backdrop.setAttribute('role', 'dialog');
+    backdrop.setAttribute('aria-modal', 'true');
+    backdrop.setAttribute('aria-labelledby', 'dk-tut-title');
+
+    const card = document.createElement('div');
+    card.className = 'dk-tutorial-card';
+
+    const head = document.createElement('div');
+    head.className = 'dk-tut-head';
+    const title = document.createElement('h2');
+    title.id = 'dk-tut-title';
+    title.className = 'dk-tut-title';
+    title.textContent = `Cara Main DAPUR KILAT (${this.sim.mapDef.name})`;
+    const badge = document.createElement('span');
+    badge.className = 'dk-tut-pause-badge';
+    badge.textContent = 'Waktu Dijeda Selama Panduan Dibuka';
+    head.append(title, badge);
+
+    const ctrlRow = document.createElement('div');
+    ctrlRow.className = 'dk-tut-controls-row';
+    const mkCtrl = (pillText, cls, descText) => {
+      const box = document.createElement('div');
+      box.className = 'dk-tut-ctrl-box';
+      const pill = document.createElement('span');
+      pill.className = `dk-tut-key-pill ${cls}`;
+      pill.textContent = pillText;
+      const p = document.createElement('p');
+      p.className = 'dk-tut-ctrl-desc';
+      p.textContent = descText;
+      box.append(pill, p);
+      return box;
+    };
+    ctrlRow.append(
+      mkCtrl('AMBIL / TARUH', 'is-grab', 'Tekan sekali untuk ambil bahan, taruh di meja/kompor, rakit ke piring/panci, atau sajikan di SAJI.'),
+      mkCtrl('AKSI (Tahan)', 'is-action', 'Berdiri tangan kosong di depan papan POTONG untuk memotong bahan, atau di depan bak CUCI untuk mencuci piring kotor.')
+    );
+
+    const recipeGrid = document.createElement('div');
+    recipeGrid.className = 'dk-tut-recipes-grid';
+    const stepsDetail = {
+      salad: [
+        'Ambil SELADA & TOMAT mentah',
+        'Taruh di POTONG, tahan AKSI hingga terpotong',
+        'Ambil PIRING, gabung keduanya, antarkan ke SAJI'
+      ],
+      soup: [
+        'Potong BAWANG & TOMAT di papan POTONG',
+        'Masukkan keduanya ke PANCI perak di KOMPOR',
+        'Tunggu matang, tuang ke PIRING, lalu ke SAJI'
+      ],
+      burger: [
+        'Potong SELADA; potong DAGING lalu masak di KOMPOR',
+        'Ambil ROTI (tidak perlu dipotong atau dimasak)',
+        'Gabung Roti + Daging + Selada di PIRING -> SAJI'
+      ]
+    };
+    for (const r of DAPUR_RECIPES) {
+      const rc = document.createElement('div');
+      rc.className = 'dk-tut-recipe-card';
+      rc.style.setProperty('--recipe-accent', r.accent);
+      const rName = document.createElement('div');
+      rName.className = 'dk-tut-recipe-name';
+      rName.textContent = r.name;
+      const ol = document.createElement('ol');
+      ol.className = 'dk-tut-recipe-steps';
+      for (const s of stepsDetail[r.id] || []) {
+        const li = document.createElement('li');
+        li.textContent = s;
+        ol.appendChild(li);
+      }
+      rc.append(rName, ol);
+      recipeGrid.appendChild(rc);
+    }
+
+    const tipsBox = document.createElement('div');
+    tipsBox.className = 'dk-tut-tips';
+    tipsBox.textContent = 'Catatan penting: Jaga PANCI dan DAGING di KOMPOR jangan sampai GOSONG (buang di BUANG bila gosong). Setelah SAJI, ambil piring dari KOTOR lalu cuci di bak CUCI.';
+
+    const foot = document.createElement('div');
+    foot.className = 'dk-tut-foot';
+    const note = document.createElement('p');
+    note.className = 'dk-tut-foot-note';
+    note.textContent = 'Tekan tombol AMBIL / TARUH atau AKSI di HP, atau klik di laptop untuk mulai.';
+    const startBtn = document.createElement('button');
+    startBtn.type = 'button';
+    startBtn.id = 'dk-btn-start';
+    startBtn.className = 'btn btn-primary dk-btn-start';
+    startBtn.textContent = 'Mulai Masak!';
+    startBtn.addEventListener('click', () => {
+      this._setTutorialOpen(false);
+    });
+    foot.append(note, startBtn);
+
+    card.append(head, ctrlRow, recipeGrid, tipsBox, foot);
+    backdrop.appendChild(card);
+    host.append(liveHintEl, tools, backdrop);
+
+    this.hudEls = { backdrop, liveHintEl, guideBtn, startBtn };
+    this._setTutorialOpen(true);
+  }
+
+  _setTutorialOpen(open) {
+    this.tutorialOpen = Boolean(open);
+    if (this.tutorialOpen) {
+      this.tutorialOpenedAt = performance.now();
+    } else if (this.sim) {
+      for (const p of this.sim.players) {
+        p.input = { x: 0, y: 0, grab: false, action: false };
+        p.prevGrab = false;
+      }
+      this.fx?.serveOk?.();
+    }
+    if (this.hudEls?.backdrop) {
+      this.hudEls.backdrop.hidden = !this.tutorialOpen;
+    }
+    if (this.hudEls?.guideBtn) {
+      this.hudEls.guideBtn.textContent = this.tutorialOpen ? 'Tutup Panduan' : '? Panduan';
+    }
+    this._syncLiveHintUi();
+    this._pushControllerStates(true);
+  }
+
+  _syncLiveHintUi() {
+    if (!this.hudEls?.liveHintEl || !this.sim) return;
+    if (this.tutorialOpen || this.paused || this.finished) {
+      this.hudEls.liveHintEl.hidden = true;
+      return;
+    }
+    const hint = this.sim.getLiveHint();
+    if (!hint) {
+      this.hudEls.liveHintEl.hidden = true;
+      return;
+    }
+    if (hint !== this.lastHintText) {
+      this.lastHintText = hint;
+      this.hudEls.liveHintEl.textContent = hint;
+    }
+    this.hudEls.liveHintEl.hidden = false;
   }
 
   bindEvents() {
@@ -160,6 +333,12 @@ class DapurKilatGame {
     this.boundKeyDown = (e) => {
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
         e.preventDefault();
+      }
+      if (this.tutorialOpen && !this.paused && (e.code === 'Enter' || e.code === 'Space')) {
+        if (performance.now() - this.tutorialOpenedAt >= 250) {
+          this._setTutorialOpen(false);
+        }
+        return;
       }
       setKey(e.code, true);
     };
@@ -184,15 +363,17 @@ class DapurKilatGame {
   start() {
     this.running = true;
     this.paused = false;
-    this._pushControllerStates(true);
+    this._setTutorialOpen(true);
   }
 
   pause() {
     this.paused = true;
+    this._syncLiveHintUi();
   }
 
   resume() {
     this.paused = false;
+    this._syncLiveHintUi();
   }
 
   onPlayersSync(players) {
@@ -203,6 +384,13 @@ class DapurKilatGame {
   onInput(playerId, input) {
     if (!this.sim || !this.running || this.paused) return;
     this.phoneControlledIds.add(playerId);
+    if (this.tutorialOpen) {
+      const graceMs = (DAPUR_CONFIG.timings.tutorialDismissGraceSec ?? 0.7) * 1000;
+      if ((input?.grab || input?.action) && performance.now() - this.tutorialOpenedAt >= graceMs) {
+        this._setTutorialOpen(false);
+      }
+      return;
+    }
     this.sim.setPlayerInput(playerId, input);
   }
 
@@ -281,7 +469,16 @@ class DapurKilatGame {
     let hasAny = false;
     for (const p of this.sim.players) {
       if (!p.connected) continue;
-      const st = this.sim.getControllerState(p.id);
+      const st = this.tutorialOpen
+        ? {
+            holdingLabel: 'Baca Panduan di Layar',
+            score: this.sim.score,
+            timeLeftSec: Math.ceil(this.sim.timeLeft),
+            grabHint: 'MULAI MASAK!',
+            actionHint: 'MULAI MASAK!',
+            canAction: true
+          }
+        : this.sim.getControllerState(p.id);
       if (!st) continue;
       const sig = `${st.holdingLabel}|${st.score}|${st.timeLeftSec}|${st.grabHint}|${st.actionHint}|${st.canAction ? 1 : 0}`;
       if (!force && this.lastSentStateSig.get(p.id) === sig) continue;
@@ -296,10 +493,12 @@ class DapurKilatGame {
 
   update(dt) {
     if (!this.running || this.paused || this.finished || this.destroyed || !this.sim) return;
+    if (this.tutorialOpen) return;
 
     this._applyKeyboardFallback();
     this.sim.step(dt);
     this._handleSimEvents(this.sim.drainEvents());
+    this._syncLiveHintUi();
 
     for (let i = this.popups.length - 1; i >= 0; i -= 1) {
       const pop = this.popups[i];
@@ -395,8 +594,9 @@ class DapurKilatGame {
 
     // Order cards on the left
     const maxCardAreaW = 668;
-    const cardGap = 8;
-    const cardW = 124;
+    const visibleCount = Math.max(1, Math.min(5, this.sim.orders.length));
+    const cardGap = 6;
+    const cardW = Math.min(148, Math.floor((maxCardAreaW - 10 - (visibleCount - 1) * cardGap) / visibleCount));
     const cardH = 92;
     let cx = 10;
 
@@ -423,32 +623,37 @@ class DapurKilatGame {
 
       // Header strip
       g.fillStyle = recipe.accent;
-      roundRectPath(g, cx + 2, 13, cardW - 4, 22, 6);
+      roundRectPath(g, cx + 2, 13, cardW - 4, 20, 6);
       g.fill();
 
       g.fillStyle = '#FFFFFF';
-      g.font = '800 12px sans-serif';
-      g.textAlign = 'center';
-      g.fillText(recipe.shortLabel, cx + cardW * 0.5, 28);
+      g.font = '800 11px sans-serif';
+      g.textAlign = 'left';
+      g.fillText(recipe.shortLabel, cx + 7, 27, cardW - 46);
 
-      // Dish icon + ingredient dots
-      this._drawRecipeMiniIcon(g, recipe.id, cx + 24, 57);
-      const toks = recipe.tokens;
-      for (let i = 0; i < toks.length; i += 1) {
-        const tx = cx + 48 + i * 24;
-        const ty = 56;
-        g.fillStyle = toks[i].color;
+      g.fillStyle = urgent ? '#FFE066' : '#FFF8E8';
+      g.font = '800 10.5px sans-serif';
+      g.textAlign = 'right';
+      g.fillText(formatMMSS(ord.timeLeft), cx + cardW - 6, 27);
+
+      // Clear step list with colored indicators (no cryptic single letters)
+      const steps = Array.isArray(recipe.cardSteps) && recipe.cardSteps.length > 0
+        ? recipe.cardSteps
+        : recipe.tokens;
+      for (let i = 0; i < steps.length; i += 1) {
+        const sy = 44 + i * 13;
+        g.fillStyle = steps[i].color;
         g.beginPath();
-        g.arc(tx, ty, 9.5, 0, Math.PI * 2);
+        g.arc(cx + 12, sy - 3, 4.2, 0, Math.PI * 2);
         g.fill();
         g.strokeStyle = pal.ink;
-        g.lineWidth = 1.8;
+        g.lineWidth = 1.2;
         g.stroke();
 
-        g.fillStyle = '#FFFFFF';
-        g.font = '800 9px sans-serif';
-        g.textAlign = 'center';
-        g.fillText(toks[i].label.charAt(0), tx, ty + 3);
+        g.fillStyle = pal.ink;
+        g.font = '800 10px sans-serif';
+        g.textAlign = 'left';
+        g.fillText(steps[i].label, cx + 20, sy, cardW - 24);
       }
 
       // Countdown progress bar
@@ -594,16 +799,17 @@ class DapurKilatGame {
           this._drawCrateTop(g, tile.crateType, cx, cy);
         } else if (ch === 'B') {
           g.fillStyle = pal.boardWood;
-          roundRectPath(g, x + 10, y + 10, ts - 20, ts - 22, 5);
+          roundRectPath(g, x + 10, y + 8, ts - 20, ts - 24, 5);
           g.fill();
           g.strokeStyle = pal.wallFrame;
           g.lineWidth = 2;
           g.stroke();
           // Small cleaver detail
           g.fillStyle = '#9BAAB5';
-          g.fillRect(x + 15, y + 15, 16, 6);
+          g.fillRect(x + 15, y + 13, 16, 6);
           g.fillStyle = '#59371E';
-          g.fillRect(x + 31, y + 16, 8, 4);
+          g.fillRect(x + 31, y + 14, 8, 4);
+          this._drawStationTag(g, cx, y + ts - 4, 'POTONG');
         } else if (isStove) {
           const isHeating = Boolean(
             tile.item &&
@@ -612,13 +818,26 @@ class DapurKilatGame {
           );
           g.fillStyle = pal.stoveBurner;
           g.beginPath();
-          g.arc(cx, cy - 2, 20, 0, Math.PI * 2);
+          g.arc(cx, cy - 5, 19, 0, Math.PI * 2);
           g.fill();
-          g.strokeStyle = isHeating ? pal.stoveHot : '#64748B';
+          g.strokeStyle = isHeating ? pal.stoveHot : '#94A3B8';
           g.lineWidth = isHeating ? 4 : 2.5;
           g.beginPath();
-          g.arc(cx, cy - 2, 14, 0, Math.PI * 2);
+          g.arc(cx, cy - 5, 13, 0, Math.PI * 2);
           g.stroke();
+          // Burner iron cross grate
+          g.strokeStyle = '#64748B';
+          g.lineWidth = 2;
+          g.beginPath();
+          g.moveTo(cx - 12, cy - 5);
+          g.lineTo(cx + 12, cy - 5);
+          g.moveTo(cx, cy - 17);
+          g.lineTo(cx, cy + 7);
+          g.stroke();
+          g.fillStyle = '#F8FAFC';
+          g.font = '800 9.5px sans-serif';
+          g.textAlign = 'center';
+          g.fillText('KOMPOR', cx, y + ts - 4);
         } else if (isSink) {
           g.fillStyle = pal.sinkWater;
           roundRectPath(g, x + 9, y + 10, ts - 18, ts - 22, 6);
@@ -971,14 +1190,21 @@ class DapurKilatGame {
     }
 
     if (item.kind === 'pot') {
-      // Pot handles & rim
-      g.fillStyle = '#475569';
-      g.fillRect(cx - 21, cy - 3, 42, 6);
-      g.fillStyle = '#64748B';
+      const potCy = cy - 3;
+      // Distinct orange-red side handles so pot stands out clearly from dark stoves
+      g.fillStyle = '#E85D2A';
+      g.strokeStyle = '#1C2730';
+      g.lineWidth = 2;
+      roundRectPath(g, cx - 23, potCy - 4, 46, 8, 3);
+      g.fill();
+      g.stroke();
+
+      // Brushed silver stainless pot body
+      g.fillStyle = '#E2E8F0';
       g.strokeStyle = '#1C2730';
       g.lineWidth = 2.5;
       g.beginPath();
-      g.arc(cx, cy, 16, 0, Math.PI * 2);
+      g.arc(cx, potCy, 16, 0, Math.PI * 2);
       g.fill();
       g.stroke();
 
@@ -989,24 +1215,31 @@ class DapurKilatGame {
           ? '#E85D2A'
           : item.ingredients.length > 0
             ? '#D98245'
-            : '#334155';
+            : '#475569';
       g.beginPath();
-      g.arc(cx, cy, 11.5, 0, Math.PI * 2);
+      g.arc(cx, potCy, 11.5, 0, Math.PI * 2);
       g.fill();
+
+      if (item.ingredients.length === 0 && item.state === 'empty') {
+        g.fillStyle = '#FFF8E8';
+        g.font = '800 7.5px sans-serif';
+        g.textAlign = 'center';
+        g.fillText('PANCI', cx, potCy + 2.5);
+      }
 
       // Ingredient count pills inside pot while filling
       for (let i = 0; i < item.ingredients.length; i += 1) {
         const tok = item.ingredients[i];
         g.fillStyle = tok === 'onion_chopped' ? '#D4A5E8' : '#F24E3E';
         g.beginPath();
-        g.arc(cx - 4 + i * 8, cy, 3.8, 0, Math.PI * 2);
+        g.arc(cx - 4 + i * 8, potCy, 4, 0, Math.PI * 2);
         g.fill();
       }
 
       if (onStation && (item.state === 'cooking' || item.state === 'cooked' || item.state === 'burnt')) {
-        this._drawCookIndicators(g, cx, cy, item.cookTime, t.cookPotSec, item.warnState, item.state === 'burnt', now);
+        this._drawCookIndicators(g, cx, potCy, item.cookTime, t.cookPotSec, item.warnState, item.state === 'burnt', now);
       } else if (item.state === 'cooked') {
-        this._drawReadyCheck(g, cx + 14, cy - 14);
+        this._drawReadyCheck(g, cx + 14, potCy - 14);
       }
       return;
     }
@@ -1145,40 +1378,6 @@ class DapurKilatGame {
     }
   }
 
-  _drawRecipeMiniIcon(g, recipeId, cx, cy) {
-    g.save();
-    g.fillStyle = '#FFFFFF';
-    g.strokeStyle = '#1C2730';
-    g.lineWidth = 2;
-    g.beginPath();
-    g.arc(cx, cy, 12, 0, Math.PI * 2);
-    g.fill();
-    g.stroke();
-    if (recipeId === 'salad') {
-      g.fillStyle = '#2E8B57';
-      g.beginPath();
-      g.arc(cx - 2, cy + 1, 6, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = '#D62828';
-      g.beginPath();
-      g.arc(cx + 4, cy - 2, 3.5, 0, Math.PI * 2);
-      g.fill();
-    } else if (recipeId === 'soup') {
-      g.fillStyle = '#E85D2A';
-      g.beginPath();
-      g.arc(cx, cy, 8, 0, Math.PI * 2);
-      g.fill();
-    } else {
-      g.fillStyle = '#E8A849';
-      g.fillRect(cx - 7, cy - 6, 14, 4);
-      g.fillStyle = '#8C4327';
-      g.fillRect(cx - 8, cy - 1, 16, 4);
-      g.fillStyle = '#2E8B57';
-      g.fillRect(cx - 7, cy + 3, 14, 3);
-    }
-    g.restore();
-  }
-
   destroy() {
     this.destroyed = true;
     this.running = false;
@@ -1201,6 +1400,9 @@ class DapurKilatGame {
       this.ctx.hudContainer.innerHTML = '';
     }
 
+    this.hudEls = null;
+    this.tutorialOpen = false;
+    this.lastHintText = '';
     this.sim = null;
     this.popups = [];
     this.lastSentStateSig.clear();

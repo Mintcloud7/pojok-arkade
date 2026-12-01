@@ -64,6 +64,10 @@ export const DAPUR_RECIPES = [
       { key: 'lettuce_chopped', label: 'Selada*', color: '#2E8B57' },
       { key: 'tomato_chopped', label: 'Tomat*', color: '#D62828' }
     ],
+    cardSteps: [
+      { label: 'Selada (potong)', color: '#2E8B57' },
+      { label: 'Tomat (potong)', color: '#D62828' }
+    ],
     needsPot: false,
     accent: '#2E8B57',
     stepsText: 'Potong Selada + Tomat -> Piring'
@@ -71,15 +75,20 @@ export const DAPUR_RECIPES = [
   {
     id: 'soup',
     name: 'SUP HANGAT',
-    shortLabel: 'SUP',
+    shortLabel: 'SUP (PANCI)',
     ingredients: ['onion_chopped', 'tomato_chopped'],
     tokens: [
       { key: 'onion_chopped', label: 'Bawang*', color: '#A96BC2' },
       { key: 'tomato_chopped', label: 'Tomat*', color: '#D62828' }
     ],
+    cardSteps: [
+      { label: 'Bawang (potong)', color: '#A96BC2' },
+      { label: 'Tomat (potong)', color: '#D62828' },
+      { label: 'Masak di PANCI', color: '#E85D2A' }
+    ],
     needsPot: true,
     accent: '#D96B27',
-    stepsText: 'Potong Bawang + Tomat -> Masak Panci -> Tuang ke Piring'
+    stepsText: 'Potong Bawang + Tomat -> Masak di PANCI -> Tuang ke Piring'
   },
   {
     id: 'burger',
@@ -90,6 +99,11 @@ export const DAPUR_RECIPES = [
       { key: 'bun_ready', label: 'Roti', color: '#E8A849' },
       { key: 'meat_cooked', label: 'Patty!', color: '#8C4327' },
       { key: 'lettuce_chopped', label: 'Selada*', color: '#2E8B57' }
+    ],
+    cardSteps: [
+      { label: 'Roti', color: '#E8A849' },
+      { label: 'Daging (masak)', color: '#8C4327' },
+      { label: 'Selada (potong)', color: '#2E8B57' }
     ],
     needsPot: false,
     accent: '#B85A14',
@@ -110,8 +124,8 @@ export const DAPUR_CONFIG = {
 
   player: {
     radius: 20,
-    moveSpeed: 245,
-    accel: 18,
+    moveSpeed: 290,
+    accel: 20,
     interactReach: 56,
     bumpPush: 165,
     bumpCooldownSec: 0.16,
@@ -119,28 +133,30 @@ export const DAPUR_CONFIG = {
   },
 
   timings: {
-    chopSec: 2.2,
-    cookPotSec: 8.0,
-    cookPanSec: 6.5,
-    warnAfterCookedSec: 4.5,
-    burnAfterWarnSec: 4.5,
-    washSec: 2.0,
+    chopSec: 1.4,
+    cookPotSec: 5.5,
+    cookPanSec: 4.5,
+    warnAfterCookedSec: 7.5,
+    burnAfterWarnSec: 6.5,
+    washSec: 1.3,
     dirtyPlateReturnSec: 4.0,
     movingObstaclePeriodSec: 9.0,
     movingObstaclePauseFrac: 0.18,
-    initialPlatesCount: 4
+    initialPlatesCount: 4,
+    tutorialDismissGraceSec: 0.7,
+    liveHintUntilServed: 2
   },
 
   orders: {
-    maxActiveByPlayers: { 2: 4, 3: 5, 4: 5 },
-    initialOrdersByPlayers: { 2: 2, 3: 3, 4: 3 },
-    spawnIntervalByPlayers: { 2: 14.5, 3: 11.5, 4: 9.2 },
-    emptyRefillDelaySec: 1.5,
-    timeLimitScaleByPlayers: { 2: 1.0, 3: 0.92, 4: 0.85 },
+    maxActiveByPlayers: { 2: 3, 3: 4, 4: 5 },
+    initialOrdersByPlayers: { 2: 2, 3: 2, 4: 3 },
+    spawnIntervalByPlayers: { 2: 28, 3: 22, 4: 18 },
+    emptyRefillDelaySec: 2.0,
+    timeLimitScaleByPlayers: { 2: 1.0, 3: 0.95, 4: 0.9 },
     recipeTimeLimitSec: {
-      salad: 44,
-      soup: 58,
-      burger: 64
+      salad: 90,
+      soup: 115,
+      burger: 125
     },
     urgentRatio: 0.28
   },
@@ -156,15 +172,15 @@ export const DAPUR_CONFIG = {
     mediumTipThreshold: 0.25,
     mediumTipBonus: 8,
     wrongDishPenalty: -10,
-    expiredOrderPenalty: -15,
+    expiredOrderPenalty: -10,
     minScore: 0,
     sessionPointsByStars: { 0: 5, 1: 15, 2: 25, 3: 40 }
   },
 
   starThresholdsByMap: {
-    'dapur-terbuka': [70, 160, 260],
-    'dapur-terbelah': [60, 140, 230],
-    'dapur-geser': [55, 130, 215]
+    'dapur-terbuka': [60, 145, 240],
+    'dapur-terbelah': [50, 125, 210],
+    'dapur-geser': [45, 115, 195]
   },
 
   palette: {

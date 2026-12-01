@@ -991,11 +991,127 @@ export class DapurSimulation {
     };
   }
 
+  _resolveTargetGrabHint(p, target) {
+    if (!target) return 'Ambil / Taruh';
+    const tile = target.kind === 'tile' ? target.tile : null;
+    const item = tile ? tile.item : target.counter?.item || null;
+
+    if (tile) {
+      if (tile.ch === 'D' && p.held?.kind === 'plate' && !p.held.dirty && p.held.dish) return 'SAJIKAN!';
+      if (tile.ch === 'T' && p.held) return 'BUANG';
+      if (tile.ch === 'W' && p.held?.kind === 'plate' && p.held.dirty) return 'TARUH DI CUCI';
+      if (tile.ch === 'P') {
+        if (!p.held && tile.cleanPlates > 0) return 'AMBIL PIRING';
+        if (getReadyIngredientToken(p.held) && tile.cleanPlates > 0) return 'TARUH KE PIRING';
+      }
+      if (tile.ch === 'R' && !p.held && tile.dirtyPlates > 0) return 'AMBIL KOTOR';
+      if (tile.crateType) {
+        if (!p.held) {
+          const info = DAPUR_INGREDIENTS[tile.crateType];
+          return info ? `AMBIL ${info.shortName.toUpperCase()}` : 'AMBIL';
+        }
+        if (tile.crateType === 'bun' && p.held.kind === 'plate' && canAddTokenToPlate(p.held, 'bun_ready')) {
+          return 'TAMBAH ROTI';
+        }
+      }
+    }
+
+    if (p.held && item) {
+      if ((p.held.kind === 'pot' && p.held.state === 'cooked' && isPlateEmptyClean(item)) ||
+          (isPlateEmptyClean(p.held) && item.kind === 'pot' && item.state === 'cooked')) {
+        return 'TUANG SUP!';
+      }
+      const heldTok = getReadyIngredientToken(p.held);
+      const itemTok = getReadyIngredientToken(item);
+      if (heldTok && item.kind === 'pot' && canAcceptSoupIngredient(item, heldTok)) return 'MASUK KE PANCI';
+      if (itemTok && p.held.kind === 'pot' && canAcceptSoupIngredient(p.held, itemTok)) return 'MASUK KE PANCI';
+      if (heldTok && item.kind === 'plate' && canAddTokenToPlate(item, heldTok)) return 'TARUH KE PIRING';
+      if (itemTok && p.held.kind === 'plate' && canAddTokenToPlate(p.held, itemTok)) return 'AMBIL KE PIRING';
+    }
+
+    if (!p.held && item) {
+      if (item.kind === 'pot') return 'AMBIL PANCI';
+      if (item.kind === 'plate') return 'AMBIL PIRING';
+      return 'AMBIL';
+    }
+
+    if (p.held && !item) {
+      if (tile && (tile.ch === 'S' || tile.ch === 'Q')) {
+        if (!this._canPlaceOnStove(p.held)) return 'Bukan Kompor';
+        return p.held.kind === 'ingredient' ? 'MASAK DI KOMPOR' : 'TARUH PANCI';
+      }
+      if (tile && tile.ch === 'B' && p.held.kind === 'ingredient' && p.held.state === 'raw' && p.held.type !== 'bun') {
+        return 'TARUH DI POTONG';
+      }
+      if (!tile || tile.ch === 'C' || tile.ch === 'B') return 'TARUH';
+    }
+    return 'Ambil / Taruh';
+  }
+
+  /** Returns a one-line next-step cooking guide during the first few orders to help new players. */
+  getLiveHint() {
+    if (this.ordersSuccess >= (this.cfg.timings.liveHintUntilServed ?? 2)) {
+      return '';
+    }
+    const items = [];
+    for (let r = 0; r < this.rows; r += 1) {
+      for (let c = 0; c < this.cols; c += 1) {
+        const tile = this.tiles[r][c];
+        if (tile.item) items.push({ tile, item: tile.item });
+      }
+    }
+    for (const mc of this.movingCounters) {
+      if (mc.item) items.push({ tile: null, item: mc.item });
+    }
+
+    const hasBurnt = items.some((x) => x.item.state === 'burnt') ||
+      this.players.some((p) => p.held && p.held.state === 'burnt');
+    if (hasBurnt) {
+      return 'Ada masakan GOSONG! Ambil lalu buang di tempat BUANG agar bisa dipakai lagi.';
+    }
+    if (this.players.some((p) => p.held?.kind === 'plate' && !p.held.dirty && p.held.dish)) {
+      return 'Hidangan sudah siap! Bawa piring ke kotak kuning SAJI lalu tekan AMBIL / TARUH.';
+    }
+    if (items.some((x) => x.item.kind === 'pot' && x.item.state === 'cooked')) {
+      return 'Sup sudah matang! Ambil PIRING bersih lalu tekan AMBIL / TARUH ke PANCI untuk menuang.';
+    }
+    if (items.some((x) => x.tile?.ch === 'B' && x.item.kind === 'ingredient' && x.item.state === 'raw' && x.item.type !== 'bun')) {
+      return 'Ada bahan di papan POTONG! Berdiri di depannya (tangan kosong) lalu tahan tombol AKSI.';
+    }
+    if (this.players.some((p) => p.held?.kind === 'ingredient' && p.held.state === 'raw' && p.held.type !== 'bun')) {
+      return 'Bawa bahan ke papan POTONG, taruh, lalu tahan tombol AKSI untuk memotong.';
+    }
+    if (this.players.some((p) => p.held?.kind === 'ingredient' && p.held.type === 'meat' && p.held.state === 'chopped')) {
+      return 'Daging sudah dipotong! Taruh di KOMPOR untuk dimasak menjadi patty.';
+    }
+    const hasReadyPiece = items.some((x) => Boolean(getReadyIngredientToken(x.item))) ||
+      this.players.some((p) => Boolean(getReadyIngredientToken(p.held)));
+    if (hasReadyPiece) {
+      return 'Bahan siap dirakit! Ambil PIRING untuk Salad/Burger, atau masukkan Bawang + Tomat ke PANCI untuk Sup.';
+    }
+    const hasDirty = (this.dirtyPlateTile && this.dirtyPlateTile.dirtyPlates > 0) ||
+      this.tiles.some((row) => row.some((t) => t.ch === 'W' && t.dirtyPlates > 0));
+    if (hasDirty) {
+      return 'Ada piring kotor! Bawa dari KOTOR ke bak CUCI, lalu tahan tombol AKSI.';
+    }
+
+    const first = this.orders[0];
+    if (first?.recipeId === 'salad') {
+      return 'Pesanan SALAD: Ambil SELADA & TOMAT -> potong di POTONG (tahan AKSI) -> gabung di PIRING -> SAJI!';
+    }
+    if (first?.recipeId === 'soup') {
+      return 'Pesanan SUP: Potong BAWANG & TOMAT -> masukkan ke PANCI di KOMPOR -> tuang ke PIRING -> SAJI!';
+    }
+    if (first?.recipeId === 'burger') {
+      return 'Pesanan BURGER: Potong & masak DAGING di KOMPOR + potong SELADA + ROTI -> rakit di PIRING -> SAJI!';
+    }
+    return 'Ambil bahan sesuai kartu pesanan di atas, olah di dapur, lalu sajikan di loket SAJI!';
+  }
+
   getControllerState(playerId) {
     const p = this.players.find((pl) => pl.id === playerId);
     if (!p) return null;
 
-    let grabHint = 'Ambil / Taruh';
     let actionHint = 'Potong / Cuci';
     let canAction = false;
 
@@ -1009,25 +1125,18 @@ export class DapurSimulation {
         actionHint = 'TAHAN: CUCI!';
         canAction = true;
       }
-      if (tile.ch === 'D' && p.held?.kind === 'plate' && !p.held.dirty && p.held.dish) {
-        grabHint = 'SAJIKAN!';
-      } else if (tile.ch === 'T' && p.held) {
-        grabHint = 'BUANG';
-      } else if (!p.held && (tile.crateType || tile.item || (tile.ch === 'P' && tile.cleanPlates > 0) || (tile.ch === 'R' && tile.dirtyPlates > 0))) {
-        grabHint = 'AMBIL';
-      } else if (p.held && !tile.item && (tile.ch === 'C' || tile.ch === 'B' || tile.ch === 'W' || ((tile.ch === 'S' || tile.ch === 'Q') && this._canPlaceOnStove(p.held)))) {
-        grabHint = 'TARUH';
-      }
-    } else if (target && target.kind === 'moving') {
-      if (!p.held && target.counter.item) grabHint = 'AMBIL';
-      else if (p.held && !target.counter.item) grabHint = 'TARUH';
+    }
+
+    let holdingLabel = formatHeldItemLabel(p.held);
+    if (p.held?.kind === 'plate' && !p.held.dirty && p.held.dish) {
+      holdingLabel = `${holdingLabel} -> SAJI`;
     }
 
     return {
-      holdingLabel: formatHeldItemLabel(p.held),
+      holdingLabel,
       score: this.score,
       timeLeftSec: Math.ceil(this.timeLeft),
-      grabHint,
+      grabHint: this._resolveTargetGrabHint(p, target),
       actionHint,
       canAction
     };

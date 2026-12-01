@@ -2350,6 +2350,10 @@ html[data-perf-tier='low'] .game-card.is-highlighted {
     flex-wrap: wrap;
     padding: 8px 10px;
   }
+  .dk-tut-controls-row,
+  .dk-tut-recipes-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 620px) {
@@ -2372,4 +2376,217 @@ html[data-perf-tier='low'] .game-card.is-highlighted {
   .coop-stats-row {
     grid-template-columns: 1fr;
   }
+}
+
+/* ============================================================
+   HUD PANDUAN & PETUNJUK LANGSUNG DAPUR KILAT
+   ============================================================ */
+
+.dk-hud-tools {
+  position: absolute;
+  bottom: 10px;
+  right: 12px;
+  z-index: 15;
+  display: flex;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.dk-btn-guide {
+  min-height: 40px;
+  padding: 6px 14px;
+  border-radius: 10px;
+  border: 2.5px solid #1C2730;
+  background-color: #FFF8E8;
+  color: #1C2730;
+  box-shadow: 0 3px 0 #0D1E28;
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dk-btn-guide:hover {
+  background-color: #FFE79E;
+}
+
+.dk-live-hint {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 14;
+  max-width: min(760px, calc(100vw - 170px));
+  background-color: rgba(18, 42, 54, 0.95);
+  color: #FFF8E8;
+  border: 2.5px solid #F4B41A;
+  border-radius: 10px;
+  padding: 6px 14px;
+  font-size: 0.88rem;
+  font-weight: 800;
+  text-align: center;
+  line-height: 1.3;
+  box-shadow: 0 3px 0 rgba(10, 27, 36, 0.65);
+  pointer-events: none;
+}
+
+.dk-tutorial-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 22;
+  background-color: rgba(10, 27, 36, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  pointer-events: auto;
+}
+
+.dk-tutorial-card {
+  width: min(860px, 100%);
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+  background-color: #FFF8E8;
+  color: #1C2730;
+  border: 3px solid #1C2730;
+  border-radius: 16px;
+  box-shadow: 0 7px 0 #0A1B24;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dk-tut-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dk-tut-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.2rem, 2.2vw, 1.55rem);
+  color: #1C2730;
+}
+
+.dk-tut-pause-badge {
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 2px solid #1C2730;
+  background-color: #F4B41A;
+  color: #1C2730;
+}
+
+.dk-tut-controls-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dk-tut-ctrl-box {
+  background-color: #F3E6CC;
+  border: 2px solid #1C2730;
+  border-radius: 10px;
+  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dk-tut-key-pill {
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 2px solid #1C2730;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.dk-tut-key-pill.is-grab {
+  background-color: #1F7A3E;
+  color: #FFFFFF;
+}
+
+.dk-tut-key-pill.is-action {
+  background-color: #F4B41A;
+  color: #1C2730;
+}
+
+.dk-tut-ctrl-desc {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #1C2730;
+  line-height: 1.3;
+}
+
+.dk-tut-recipes-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dk-tut-recipe-card {
+  background-color: #F3E6CC;
+  border: 2.5px solid #1C2730;
+  border-top: 6px solid var(--recipe-accent, #2E8B57);
+  border-radius: 10px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dk-tut-recipe-name {
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: #1C2730;
+}
+
+.dk-tut-recipe-steps {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #1C2730;
+  line-height: 1.35;
+}
+
+.dk-tut-tips {
+  background-color: #E7F2F7;
+  border: 2px solid #1C2730;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 0.83rem;
+  font-weight: 700;
+  color: #1C2730;
+  line-height: 1.35;
+}
+
+.dk-tut-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.dk-tut-foot-note {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #44535E;
+}
+
+.dk-btn-start {
+  min-width: 190px;
 }
