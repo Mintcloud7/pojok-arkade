@@ -138,15 +138,15 @@ if (!IS_VERCEL) {
   app.use(express.static(publicDir));
   app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three')));
   app.use('/vendor/matter', express.static(path.join(__dirname, 'node_modules', 'matter-js', 'build')));
-
-  app.get('/', (_req, res) => {
-    res.sendFile(path.join(publicDir, 'index.html'));
-  });
-
-  app.get('/controller', (_req, res) => {
-    res.sendFile(path.join(publicDir, 'controller.html'));
-  });
 }
+
+app.get('/', (_req, res) => {
+  res.sendFile(path.join(publicDir, 'index.html'));
+});
+
+app.get('/controller', (_req, res) => {
+  res.sendFile(path.join(publicDir, 'controller.html'));
+});
 
 app.get('/healthz', (_req, res) => {
   res.json({ ok: true, roomCode: ROOM_CODE });
