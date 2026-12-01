@@ -3,6 +3,7 @@ import { PerfMonitor } from './core/perf.js';
 import { HubNet } from './core/net.js';
 import { SceneManager } from './core/scenes.js';
 import { HubUI, renderQrInto } from './core/ui.js';
+import { HubRtcManager } from './core/webrtc.js';
 
 const GAME_LOADERS = {
   'neon-arena': () => import('./games/neon-arena.js'),
@@ -116,6 +117,33 @@ const audio = new AudioManager();
 const perf = new PerfMonitor();
 const net = new HubNet();
 const ui = new HubUI(dom);
+const lastInputSeqByPlayer = new Map();
+
+function deliverPlayerInput(playerId, input, seq) {
+  if (!activeGame || !currentSession || currentSession.scene !== 'playing') return;
+  if (typeof seq === 'number' && Number.isFinite(seq) && seq > 0) {
+    const prev = lastInputSeqByPlayer.get(playerId) || 0;
+    if (seq <= prev && prev - seq <= 50) {
+      return;
+    }
+    lastInputSeqByPlayer.set(playerId, seq);
+  }
+  activeGame.onInput(playerId, input);
+}
+
+const rtcHub = new HubRtcManager({
+  sendSignal: (playerId, kind, data) => {
+    net.send({ t: 'rtc_signal', to: playerId, kind, data });
+  },
+  onInput: (playerId, input, seq) => {
+    deliverPlayerInput(playerId, input, seq);
+  },
+  onPeerStateChange: (playerId, isOpen) => {
+    if (isOpen) {
+      lastInputSeqByPlayer.delete(playerId);
+    }
+  }
+});
 
 let serverInfo = null;
 let currentSession = null;
@@ -284,6 +312,7 @@ async function mountAndStartGame({ gameId, players, config }) {
   startEpoch += 1;
   const localEpoch = startEpoch;
   teardownActiveGame();
+  lastInputSeqByPlayer.clear();
 
   let mod;
   try {
@@ -317,8 +346,24 @@ async function mountAndStartGame({ gameId, players, config }) {
     audio: activeGameBus,
     perf,
     net: {
-      sendState: (states) => net.send({ t: 'game_state', states }),
-      sendHaptic: (playerId, kind) => net.send({ t: 'haptic', playerId, kind })
+      sendState: (states) => {
+        if (!states || typeof states !== 'object') return;
+        let wsFallback = null;
+        for (const [pid, st] of Object.entries(states)) {
+          if (!rtcHub.sendGameState(pid, st)) {
+            if (!wsFallback) wsFallback = {};
+            wsFallback[pid] = st;
+          }
+        }
+        if (wsFallback) {
+          net.send({ t: 'game_state', states: wsFallback });
+        }
+      },
+      sendHaptic: (playerId, kind) => {
+        if (!rtcHub.sendHaptic(playerId, kind)) {
+          net.send({ t: 'haptic', playerId, kind });
+        }
+      }
     },
     finish: (resultPayload) => {
       teardownActiveGame();
@@ -408,13 +453,23 @@ function handleSessionState(s) {
   const connectedPlayers = s.players.filter((p) => p && p.connected);
   const currentConnectedIds = new Set(connectedPlayers.map((p) => p.id));
 
-  for (const id of currentConnectedIds) {
-    if (!prevConnectedIds.has(id)) {
-      audio.playJoinFanfare();
-      break;
+  for (const id of prevConnectedIds) {
+    if (!currentConnectedIds.has(id)) {
+      lastInputSeqByPlayer.delete(id);
     }
   }
+  let hasNewJoin = false;
+  for (const id of currentConnectedIds) {
+    if (!prevConnectedIds.has(id)) {
+      lastInputSeqByPlayer.delete(id);
+      hasNewJoin = true;
+    }
+  }
+  if (hasNewJoin) {
+    audio.playJoinFanfare();
+  }
   prevConnectedIds = currentConnectedIds;
+  rtcHub.syncPlayers(connectedPlayers);
 
   if (s.scene === 'menu' && s.highlightedGameIndex !== prevHighlightIndex) {
     audio.playTick();
@@ -527,6 +582,9 @@ function handleSessionState(s) {
 
 // Event listeners WebSocket
 net.on('status', (status) => {
+  if (status === 'replaced') {
+    rtcHub.closeAll();
+  }
   dom.wsChip.dataset.state = status === 'replaced' ? 'error' : status;
   dom.wsChip.textContent =
     status === 'online'
@@ -553,9 +611,10 @@ net.on('pause_state', (msg) => {
   else activeGame.resume();
 });
 net.on('input', (msg) => {
-  if (activeGame && currentSession && currentSession.scene === 'playing') {
-    activeGame.onInput(msg.playerId, msg.input);
-  }
+  deliverPlayerInput(msg.playerId, msg.input, msg.seq);
+});
+net.on('rtc_signal', (msg) => {
+  rtcHub.handleSignal(msg.from, msg.kind, msg.data);
 });
 net.on('cheer', (msg) => {
   audio.playCheer();
@@ -673,6 +732,10 @@ window.addEventListener('keydown', (e) => {
       }
     }
   }
+});
+
+window.addEventListener('pagehide', () => {
+  rtcHub.closeAll();
 });
 
 // Inisialisasi awal

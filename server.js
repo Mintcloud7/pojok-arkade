@@ -126,6 +126,7 @@ const GAME_CATALOG = [
 ];
 
 const ALLOWED_CHEERS = new Set(['👏', '🔥', '💧', '😱']);
+const ALLOWED_RTC_SIGNALS = new Set(['offer', 'answer', 'ice', 'ready', 'reset']);
 
 const app = express();
 app.set('trust proxy', 1);
@@ -1218,11 +1219,15 @@ wss.on('connection', (ws, req) => {
       const room = getWsRoom(ws);
       if (!room || room.session.scene !== 'playing') return;
       if (room.displayWs && room.displayWs.readyState === WebSocket.OPEN) {
-        room.displayWs.send(JSON.stringify({
+        const out = {
           t: 'input',
           playerId: ws.playerId,
           input: msg.input && typeof msg.input === 'object' ? msg.input : {}
-        }));
+        };
+        if (typeof msg.seq === 'number' && Number.isFinite(msg.seq)) {
+          out.seq = msg.seq;
+        }
+        room.displayWs.send(JSON.stringify(out));
       }
       return;
     }
@@ -1439,6 +1444,36 @@ wss.on('connection', (ws, req) => {
     if (!room) return;
     touchRoom(room);
     const session = room.session;
+
+    // Relay sinyal WebRTC (SDP offer/answer & ICE candidate) strictly di dalam ruangan ini.
+    if (msg.t === 'rtc_signal') {
+      if (typeof msg.kind !== 'string' || !ALLOWED_RTC_SIGNALS.has(msg.kind)) return;
+      const data = msg.data === undefined ? null : msg.data;
+      if (ws.role === 'display') {
+        if (typeof msg.to !== 'string' || !msg.to) return;
+        const target = room.slots.find((s) => s && s.id === msg.to && s.connected);
+        if (target && target.ws && target.ws.readyState === WebSocket.OPEN) {
+          sendJson(target.ws, {
+            t: 'rtc_signal',
+            from: 'display',
+            kind: msg.kind,
+            data
+          });
+        }
+        return;
+      }
+      if (ws.role === 'controller' && ws.playerId) {
+        if (room.displayWs && room.displayWs.readyState === WebSocket.OPEN) {
+          sendJson(room.displayWs, {
+            t: 'rtc_signal',
+            from: ws.playerId,
+            kind: msg.kind,
+            data
+          });
+        }
+      }
+      return;
+    }
 
     if (msg.t === 'leave') {
       if (ws.role !== 'controller' || !ws.playerId) return;

@@ -1,3 +1,5 @@
+import { ControllerRtcPeer } from './core/webrtc.js';
+
 const STORAGE_ID_KEY = 'pojok_arkade_player_id';
 const STORAGE_NAME_KEY = 'pojok_arkade_player_name';
 const STORAGE_DRIFT_MODE_KEY = 'pojok_arkade_drift_mode';
@@ -112,6 +114,7 @@ const dom = {
   barSlot: document.getElementById('bar-slot'),
   barName: document.getElementById('bar-name'),
   barHost: document.getElementById('bar-host'),
+  barLinkMode: document.getElementById('bar-link-mode'),
   barScore: document.getElementById('bar-score'),
   btnFullscreen: document.getElementById('btn-fullscreen'),
   btnPadPause: document.getElementById('btn-pad-pause'),
@@ -307,6 +310,46 @@ function sendWs(payload) {
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(payload));
   }
+}
+
+let inputSeq = 0;
+
+function syncLinkModeBadge(isP2p) {
+  if (dom.barLinkMode) {
+    dom.barLinkMode.hidden = !isP2p;
+  }
+}
+
+function handleGameState(state) {
+  ctrl.gameState = state;
+  if (ctrl.layout === 'arena') renderArenaHud();
+  else if (ctrl.layout === 'drift') renderDriftHud();
+  else if (ctrl.layout === 'platformer') renderPlatformerHud();
+  else if (ctrl.layout === 'chained') renderChainedHud();
+}
+
+const rtcPeer = new ControllerRtcPeer({
+  sendSignal: (kind, data) => {
+    sendWs({ t: 'rtc_signal', kind, data });
+  },
+  onGameState: handleGameState,
+  onHaptic: handleGameHaptic,
+  onStateChange: (isOpen) => {
+    syncLinkModeBadge(isOpen);
+  }
+});
+
+function sendRealtimeInput(payload, { discrete = true, forceWs = false } = {}) {
+  inputSeq += 1;
+  if (!forceWs && rtcPeer.isOpen()) {
+    if (rtcPeer.sendInput(inputSeq, payload.input, payload.layout, discrete)) {
+      return;
+    }
+  }
+  if (!discrete && ws && ws.bufferedAmount > 8192) {
+    return;
+  }
+  sendWs({ ...payload, seq: inputSeq });
 }
 
 function triggerHaptic(pattern) {
@@ -1047,6 +1090,7 @@ function connectWebSocket() {
       setJoinError('');
       requestWakeLock();
       renderActiveView();
+      rtcPeer.announceReady();
       return;
     }
 
@@ -1062,8 +1106,14 @@ function connectWebSocket() {
       ctrl.self = null;
       ctrl.layout = 'join';
       releaseAllInputs();
+      rtcPeer.close();
       if (msg.t === 'kicked') setJoinError(msg.message || 'Koneksi dikeluarkan oleh layar utama.');
       renderActiveView();
+      return;
+    }
+
+    if (msg.t === 'rtc_signal') {
+      rtcPeer.handleSignal(msg.kind, msg.data);
       return;
     }
 
@@ -1087,11 +1137,7 @@ function connectWebSocket() {
     }
 
     if (msg.t === 'game_state') {
-      ctrl.gameState = msg.state;
-      if (ctrl.layout === 'arena') renderArenaHud();
-      else if (ctrl.layout === 'drift') renderDriftHud();
-      else if (ctrl.layout === 'platformer') renderPlatformerHud();
-      else if (ctrl.layout === 'chained') renderChainedHud();
+      handleGameState(msg.state);
       return;
     }
 
@@ -1104,6 +1150,9 @@ function connectWebSocket() {
     ctrl.connected = false;
     dom.btnJoin.disabled = true;
     releaseAllInputs();
+    if (!ctrl.joined) {
+      rtcPeer.close();
+    }
     setConnBanner(true, 'Koneksi terputus. Menyambung ulang otomatis...', true);
     scheduleReconnect();
   });
@@ -1128,7 +1177,7 @@ function quantize(v) {
 }
 
 function flushInput(forceImmediate) {
-  if (!ctrl.connected || !ctrl.joined || ctrl.layout !== 'arena') return;
+  if ((!ctrl.connected && !rtcPeer.isOpen()) || !ctrl.joined || ctrl.layout !== 'arena') return;
 
   const qx = quantize(inputState.x);
   const qy = quantize(inputState.y);
@@ -1158,7 +1207,10 @@ function flushInput(forceImmediate) {
     inputState.lastSentD = d;
     inputState.lastSentTime = now;
 
-    sendWs({ t: 'input', input: { x: qx, y: qy, f, d } });
+    sendRealtimeInput(
+      { t: 'input', input: { x: qx, y: qy, f, d } },
+      { discrete: discreteEdge }
+    );
   } else if (!inputState.pendingTimer) {
     inputState.pendingTimer = window.setTimeout(() => {
       inputState.pendingTimer = null;
@@ -1476,7 +1528,7 @@ function syncDriftTouchVisuals() {
 }
 
 function flushDriftInput(forceImmediate = false) {
-  if (!ctrl.connected || !ctrl.joined || ctrl.layout !== 'drift') return;
+  if ((!ctrl.connected && !rtcPeer.isOpen()) || !ctrl.joined || ctrl.layout !== 'drift') return;
 
   let steer = 0;
   if (ctrl.driftMode === 'slide') {
@@ -1519,7 +1571,7 @@ function flushDriftInput(forceImmediate = false) {
     driftInputState.lastSentNitro = nitro;
     driftInputState.pendingDropOil = false;
 
-    sendWs({
+    sendRealtimeInput({
       t: 'input',
       input: {
         steer: driftInputState.lastSentSteer,
@@ -1527,7 +1579,7 @@ function flushDriftInput(forceImmediate = false) {
         nitro,
         dropOil
       }
-    });
+    }, { discrete: discreteEdge });
   } else if (!driftInputState.pendingTimer) {
     driftInputState.pendingTimer = window.setTimeout(() => {
       driftInputState.pendingTimer = null;
@@ -1899,7 +1951,7 @@ function flushBtInput(force = false) {
   btSentState.jump = btTouchState.jump;
   btSentState.action = btTouchState.action;
 
-  sendWs({
+  sendRealtimeInput({
     t: 'input',
     layout: 'platformer',
     input: {
@@ -1908,7 +1960,7 @@ function flushBtInput(force = false) {
       jump: btTouchState.jump,
       action: btTouchState.action
     }
-  });
+  }, { discrete: true });
 }
 
 function resetBtInputs() {
@@ -2044,7 +2096,7 @@ dom.btnBtRestart?.addEventListener('click', () => {
   if (now < ctrl.btRestartArmedUntil) {
     resetBtRestartButton();
     triggerHaptic([24, 24]);
-    sendWs({
+    sendRealtimeInput({
       t: 'input',
       layout: 'platformer',
       input: {
@@ -2054,7 +2106,7 @@ dom.btnBtRestart?.addEventListener('click', () => {
         action: btTouchState.action,
         restart: true
       }
-    });
+    }, { discrete: true, forceWs: true });
     window.setTimeout(() => flushBtInput(true), 60);
     return;
   }
@@ -2125,7 +2177,7 @@ function flushChInput(force = false) {
   chSentState.jump = chTouchState.jump;
   chSentState.grab = chTouchState.grab;
 
-  sendWs({
+  sendRealtimeInput({
     t: 'input',
     layout: 'chained',
     input: {
@@ -2134,7 +2186,7 @@ function flushChInput(force = false) {
       jump: chTouchState.jump,
       grab: chTouchState.grab
     }
-  });
+  }, { discrete: true });
 }
 
 function resetChInputs() {
@@ -2417,6 +2469,7 @@ dom.btnResMenu.addEventListener('click', () => {
 dom.btnRetryWs.addEventListener('click', connectWebSocket);
 
 window.addEventListener('pagehide', () => {
+  rtcPeer.close();
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.close(1000, 'Halaman ditutup');
   }
