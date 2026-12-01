@@ -677,6 +677,6 @@ window.addEventListener('keydown', (e) => {
 
 // Inisialisasi awal
 net.fetchServerInfo().then((info) => {
-  if (info) applyServerInfo(info);
+  if (!serverInfo && info && info.roomCode) applyServerInfo(info);
 });
 net.connect();

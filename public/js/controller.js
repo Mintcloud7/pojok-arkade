@@ -1040,6 +1040,7 @@ function connectWebSocket() {
     if (msg.t === 'joined') {
       ctrl.joined = true;
       ctrl.self = msg.player;
+      if (msg.roomCode) ctrl.roomCode = msg.roomCode;
       if (msg.player?.id) ctrl.playerId = msg.player.id;
       ctrl.layout = msg.controllerLayout || 'lobby_wait';
       storageSet(localStorage, STORAGE_NAME_KEY, msg.player.name);

@@ -1,3 +1,26 @@
+const DISPLAY_ROOM_KEY = 'pojok_arkade_display_room';
+
+function readStoredDisplayRoom() {
+  try {
+    const queryRoom = new URLSearchParams(window.location.search).get('room') || '';
+    if (/^\d{4}$/.test(queryRoom.trim())) return queryRoom.trim();
+    const saved = window.sessionStorage.getItem(DISPLAY_ROOM_KEY) || '';
+    return /^\d{4}$/.test(saved.trim()) ? saved.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredDisplayRoom(roomCode) {
+  try {
+    if (typeof roomCode === 'string' && /^\d{4}$/.test(roomCode)) {
+      window.sessionStorage.setItem(DISPLAY_ROOM_KEY, roomCode);
+    }
+  } catch {
+    // Abaikan jika browser membatasi sessionStorage.
+  }
+}
+
 // Pengelola koneksi WebSocket layar utama laptop dengan reconnect otomatis.
 export class HubNet {
   constructor() {
@@ -5,6 +28,13 @@ export class HubNet {
     this.reconnectTimer = null;
     this.listeners = new Map();
     this.connected = false;
+    this.roomCode = readStoredDisplayRoom();
+
+    window.addEventListener('pagehide', () => {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.ws.close(1000, 'Halaman ditutup');
+      }
+    });
   }
 
   on(type, fn) {
@@ -35,7 +65,8 @@ export class HubNet {
 
   async fetchServerInfo() {
     try {
-      const res = await fetch('/api/server-info');
+      const qs = this.roomCode ? `?room=${encodeURIComponent(this.roomCode)}` : '';
+      const res = await fetch(`/api/server-info${qs}`);
       if (!res.ok) throw new Error('HTTP error');
       return await res.json();
     } catch {
@@ -62,7 +93,10 @@ export class HubNet {
     this.ws.addEventListener('open', () => {
       this.connected = true;
       this.emit('status', 'online');
-      this.send({ t: 'register_display' });
+      this.send({
+        t: 'register_display',
+        roomCode: this.roomCode || undefined
+      });
     });
 
     this.ws.addEventListener('message', (event) => {
@@ -73,6 +107,10 @@ export class HubNet {
         return;
       }
       if (msg && typeof msg.t === 'string') {
+        if (msg.t === 'server_info' && typeof msg.roomCode === 'string' && /^\d{4}$/.test(msg.roomCode)) {
+          this.roomCode = msg.roomCode;
+          writeStoredDisplayRoom(msg.roomCode);
+        }
         this.emit(msg.t, msg);
       }
     });

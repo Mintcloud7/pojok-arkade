@@ -26,11 +26,14 @@ const BASE_PORT = Number(process.env.PORT) || 3000;
 let activePort = BASE_PORT;
 const IS_VERCEL = Boolean(process.env.VERCEL);
 const MAX_PLAYERS = 4;
+const MAX_ROOMS = 200;
 const HEARTBEAT_MS = 4000;
 const CHAINED_RECONNECT_GRACE_MS = 30000;
 const VERCEL_RECONNECT_GRACE_MS = 8000;
+const ROOM_EMPTY_TTL_MS = 30000;
+const ROOM_ORPHAN_TTL_MS = 300000;
 const ENV_ROOM_CODE = String(process.env.ROOM_CODE || '').trim();
-const ROOM_CODE = /^\d{4}$/.test(ENV_ROOM_CODE)
+const DEFAULT_ROOM_CODE = /^\d{4}$/.test(ENV_ROOM_CODE)
   ? ENV_ROOM_CODE
   : String(Math.floor(1000 + Math.random() * 9000));
 
@@ -149,7 +152,7 @@ app.get('/controller', (_req, res) => {
 });
 
 app.get('/healthz', (_req, res) => {
-  res.json({ ok: true, roomCode: ROOM_CODE });
+  res.json({ ok: true, activeRooms: rooms.size });
 });
 
 // Prioritaskan adapter LAN/Wi-Fi fisik di atas adapter virtual (WSL, Docker, VPN).
@@ -232,47 +235,176 @@ function detectPublicOrigin(req) {
   return `${proto}://${rawHost}`;
 }
 
-function getServerInfo(req = null) {
+function getServerInfo(req = null, roomCode = null) {
   const ips = detectLocalIps();
   const primaryIp = ips[0].address;
   const publicOrigin = detectPublicOrigin(req);
-  const controllerUrl = publicOrigin
-    ? `${publicOrigin}/controller?room=${ROOM_CODE}`
-    : `http://${primaryIp}:${activePort}/controller?room=${ROOM_CODE}`;
+  const controllerUrl = roomCode
+    ? (publicOrigin
+      ? `${publicOrigin}/controller?room=${roomCode}`
+      : `http://${primaryIp}:${activePort}/controller?room=${roomCode}`)
+    : null;
 
   return {
     port: activePort,
     ip: primaryIp,
     ips,
     publicOrigin,
-    roomCode: ROOM_CODE,
-    controllerUrl
+    roomCode,
+    controllerUrl,
+    activeRooms: rooms.size
   };
 }
 
 app.get('/api/server-info', (req, res) => {
-  res.json(getServerInfo(req));
+  const rawRoom = String(req.query?.room || '').trim();
+  const roomCode = /^\d{4}$/.test(rawRoom) ? rawRoom : null;
+  res.json(getServerInfo(req, roomCode));
 });
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
-let displayWs = null;
-const slots = Array(MAX_PLAYERS).fill(null);
+const rooms = new Map();
 
-const session = {
-  scene: 'lobby', // lobby | menu | pick_pair | pregame | playing | paused | result
-  highlightedGameIndex: 0,
-  selectedGameId: null,
-  gameConfig: { rounds: 1 },
-  activePlayerIds: [],
-  baraTirtaStars: {},
-  baraTirtaNextLevel: 0,
-  pausedByDisconnect: [],
-  pausedByPlayer: null,
-  sessionRecords: {},
-  lastResult: null
-};
+function generateUniqueRoomCode() {
+  for (let i = 0; i < 64; i += 1) {
+    const code = String(Math.floor(1000 + Math.random() * 9000));
+    if (!rooms.has(code)) return code;
+  }
+  for (let codeNum = 1000; codeNum <= 9999; codeNum += 1) {
+    const code = String(codeNum);
+    if (!rooms.has(code)) return code;
+  }
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
+function createRoom(code) {
+  if (rooms.size >= MAX_ROOMS && !rooms.has(code)) {
+    let victimCode = null;
+    let oldestTime = Infinity;
+    for (const [rCode, r] of rooms.entries()) {
+      const noDisplay = !r.displayWs || r.displayWs.readyState !== WebSocket.OPEN;
+      if (noDisplay && r.lastActivityAt < oldestTime) {
+        oldestTime = r.lastActivityAt;
+        victimCode = rCode;
+      }
+    }
+    if (!victimCode) {
+      for (const [rCode, r] of rooms.entries()) {
+        if (r.lastActivityAt < oldestTime) {
+          oldestTime = r.lastActivityAt;
+          victimCode = rCode;
+        }
+      }
+    }
+    if (victimCode) {
+      deleteRoom(victimCode);
+    }
+  }
+
+  const now = Date.now();
+  const room = {
+    code,
+    displayWs: null,
+    slots: Array(MAX_PLAYERS).fill(null),
+    session: {
+      scene: 'lobby', // lobby | menu | pick_pair | pregame | playing | paused | result
+      highlightedGameIndex: 0,
+      selectedGameId: null,
+      gameConfig: { rounds: 1 },
+      activePlayerIds: [],
+      baraTirtaStars: {},
+      baraTirtaNextLevel: 0,
+      pausedByDisconnect: [],
+      pausedByPlayer: null,
+      sessionRecords: {},
+      lastResult: null
+    },
+    createdAt: now,
+    lastActivityAt: now,
+    cleanupTimer: null
+  };
+  rooms.set(code, room);
+  return room;
+}
+
+function touchRoom(room) {
+  if (!room) return;
+  room.lastActivityAt = Date.now();
+  if (room.cleanupTimer) {
+    clearTimeout(room.cleanupTimer);
+    room.cleanupTimer = null;
+  }
+}
+
+function deleteRoom(code) {
+  const room = rooms.get(code);
+  if (!room) return;
+  if (room.cleanupTimer) {
+    clearTimeout(room.cleanupTimer);
+    room.cleanupTimer = null;
+  }
+  for (const s of room.slots) {
+    if (s) clearSlotReconnectTimer(s);
+  }
+  rooms.delete(code);
+}
+
+function scheduleRoomCleanupIfIdle(room) {
+  if (!room) return;
+  const hasDisplay = Boolean(room.displayWs && room.displayWs.readyState === WebSocket.OPEN);
+  const hasConnected = getConnectedPlayers(room).length > 0;
+  const hasReservedSlots = room.slots.some(Boolean);
+  if (hasDisplay || hasConnected || hasReservedSlots) return;
+
+  if (room.cleanupTimer) {
+    clearTimeout(room.cleanupTimer);
+  }
+  room.cleanupTimer = setTimeout(() => {
+    const current = rooms.get(room.code);
+    if (!current) return;
+    const stillHasDisplay = Boolean(current.displayWs && current.displayWs.readyState === WebSocket.OPEN);
+    if (!stillHasDisplay && getConnectedPlayers(current).length === 0 && !current.slots.some(Boolean)) {
+      deleteRoom(current.code);
+    }
+  }, ROOM_EMPTY_TTL_MS);
+  if (typeof room.cleanupTimer.unref === 'function') {
+    room.cleanupTimer.unref();
+  }
+}
+
+function getWsRoom(ws) {
+  if (!ws || !ws.roomCode) return null;
+  return rooms.get(ws.roomCode) || null;
+}
+
+function allocateDisplayRoom(ws, requestedCodeRaw) {
+  const requested = typeof requestedCodeRaw === 'string' ? requestedCodeRaw.trim() : '';
+  const requestedCode = /^\d{4}$/.test(requested) ? requested : '';
+
+  if (requestedCode && rooms.has(requestedCode)) {
+    const existing = rooms.get(requestedCode);
+    if (!existing.displayWs || existing.displayWs === ws || existing.displayWs.readyState !== WebSocket.OPEN) {
+      return existing;
+    }
+    return createRoom(generateUniqueRoomCode());
+  }
+
+  if (requestedCode && !rooms.has(requestedCode)) {
+    return createRoom(requestedCode);
+  }
+
+  if (!IS_VERCEL && rooms.size === 0 && !rooms.has(DEFAULT_ROOM_CODE)) {
+    return createRoom(DEFAULT_ROOM_CODE);
+  }
+
+  if (IS_VERCEL && ENV_ROOM_CODE && rooms.size === 0 && /^\d{4}$/.test(ENV_ROOM_CODE) && !rooms.has(ENV_ROOM_CODE)) {
+    return createRoom(ENV_ROOM_CODE);
+  }
+
+  return createRoom(generateUniqueRoomCode());
+}
 
 function sendJson(ws, payload) {
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -313,11 +445,11 @@ function clampBotCount(gameId, humanCount, desired) {
   return Math.max(min, Math.min(max, raw));
 }
 
-function buildPregameBots(gameId, activeHumanIds, botCount) {
+function buildPregameBots(room, gameId, activeHumanIds, botCount) {
   if (!gameSupportsBots(gameId) || botCount <= 0) return [];
   const usedSlots = new Set();
   for (const pid of activeHumanIds) {
-    const p = slots.find((s) => s && s.id === pid);
+    const p = room.slots.find((s) => s && s.id === pid);
     if (p) usedSlots.add(p.slot);
   }
   const unusedSlots = [];
@@ -370,21 +502,21 @@ function publicPlayer(slotObj) {
   };
 }
 
-function getConnectedPlayers() {
-  return slots.filter((s) => s && s.connected);
+function getConnectedPlayers(room) {
+  return room.slots.filter((s) => s && s.connected);
 }
 
-function getHostPlayer() {
-  return slots.find((s) => s && s.isHost && s.connected) || null;
+function getHostPlayer(room) {
+  return room.slots.find((s) => s && s.isHost && s.connected) || null;
 }
 
 // Pastikan selalu ada satu host di antara pemain yang sedang terhubung.
-function ensureHost() {
-  const current = getHostPlayer();
+function ensureHost(room) {
+  const current = getHostPlayer(room);
   if (current) return false;
 
-  const connected = getConnectedPlayers().sort((a, b) => a.joinedAt - b.joinedAt);
-  for (const s of slots) {
+  const connected = getConnectedPlayers(room).sort((a, b) => a.joinedAt - b.joinedAt);
+  for (const s of room.slots) {
     if (s) s.isHost = false;
   }
   if (connected.length === 0) return false;
@@ -406,8 +538,9 @@ function pickDefaultPair(connected) {
   return sorted.slice(0, 2).map((p) => p.id);
 }
 
-function getControllerLayoutForPlayer(player) {
+function getControllerLayoutForPlayer(room, player) {
   if (!player) return 'menunggu';
+  const session = room.session;
   if (session.scene === 'lobby') return 'lobby_wait';
   if (session.scene === 'menu') return 'menu';
   if (session.scene === 'pick_pair') {
@@ -428,14 +561,15 @@ function getControllerLayoutForPlayer(player) {
   return 'menunggu';
 }
 
-function buildPublicSessionState(prevScene = session.scene) {
-  const host = getHostPlayer();
-  const displayConnected = Boolean(displayWs && displayWs.readyState === WebSocket.OPEN);
+function buildPublicSessionState(room, prevScene = room.session.scene) {
+  const session = room.session;
+  const host = getHostPlayer(room);
+  const displayConnected = Boolean(room.displayWs && room.displayWs.readyState === WebSocket.OPEN);
   const pregameBots = session.scene === 'pregame' && gameSupportsBots(session.selectedGameId)
-    ? buildPregameBots(session.selectedGameId, session.activePlayerIds, session.gameConfig?.botCount || 0)
+    ? buildPregameBots(room, session.selectedGameId, session.activePlayerIds, session.gameConfig?.botCount || 0)
     : [];
   return {
-    roomCode: ROOM_CODE,
+    roomCode: room.code,
     scene: session.scene,
     prevScene,
     highlightedGameIndex: session.highlightedGameIndex,
@@ -451,26 +585,27 @@ function buildPublicSessionState(prevScene = session.scene) {
     displayConnected,
     hostId: host ? host.id : null,
     hostName: host ? host.name : '',
-    players: slots.map((s) => publicPlayer(s)),
+    players: room.slots.map((s) => publicPlayer(s)),
     catalog: GAME_CATALOG
   };
 }
 
-function broadcastSessionState(prevScene = session.scene) {
-  ensureHost();
+function broadcastSessionState(room, prevScene = room.session.scene) {
+  ensureHost(room);
+  const session = room.session;
   if (session.scene === 'lobby' || (session.scene === 'menu' && prevScene !== 'menu')) {
-    ensurePlayableHighlight();
+    ensurePlayableHighlight(room);
   }
-  const baseState = buildPublicSessionState(prevScene);
-  sendJson(displayWs, { t: 'session_state', ...baseState });
+  const baseState = buildPublicSessionState(room, prevScene);
+  sendJson(room.displayWs, { t: 'session_state', ...baseState });
 
   if (prevScene !== session.scene) {
-    sendJson(displayWs, { t: 'scene_change', scene: session.scene, prevScene });
+    sendJson(room.displayWs, { t: 'scene_change', scene: session.scene, prevScene });
   }
 
-  for (const s of slots) {
+  for (const s of room.slots) {
     if (!s || !s.ws || s.ws.readyState !== WebSocket.OPEN) continue;
-    const layout = getControllerLayoutForPlayer(s);
+    const layout = getControllerLayoutForPlayer(room, s);
     const layoutChanged = s.lastSentLayout !== layout;
     s.lastSentLayout = layout;
 
@@ -492,29 +627,30 @@ function broadcastSessionState(prevScene = session.scene) {
   }
 }
 
-function launchActiveGame() {
+function launchActiveGame(room) {
+  const session = room.session;
   const prevScene = session.scene;
   const game = findGameDef(session.selectedGameId);
   if (!game || !game.available) return;
 
   const activePlayers = session.activePlayerIds
-    .map((id) => slots.find((s) => s && s.id === id))
+    .map((id) => room.slots.find((s) => s && s.id === id))
     .filter(Boolean)
     .map((s) => publicPlayer(s));
 
   if (activePlayers.length < game.minPlayers) return;
 
   const botCount = clampBotCount(game.id, activePlayers.length, session.gameConfig?.botCount);
-  const bots = buildPregameBots(game.id, session.activePlayerIds, botCount);
+  const bots = buildPregameBots(room, game.id, session.activePlayerIds, botCount);
   const playersPayload = [...activePlayers, ...bots];
 
   session.scene = 'playing';
   session.pausedByDisconnect = [];
   session.pausedByPlayer = null;
 
-  broadcastSessionState(prevScene);
+  broadcastSessionState(room, prevScene);
 
-  sendJson(displayWs, {
+  sendJson(room.displayWs, {
     t: 'start_game',
     gameId: game.id,
     players: playersPayload,
@@ -522,26 +658,28 @@ function launchActiveGame() {
   });
 }
 
-function checkAllReadyToStart() {
+function checkAllReadyToStart(room) {
+  const session = room.session;
   if (session.scene !== 'pregame') return;
   const game = findGameDef(session.selectedGameId);
   if (!game || !game.available) return;
 
   const activeConnected = session.activePlayerIds
-    .map((id) => slots.find((s) => s && s.id === id && s.connected))
+    .map((id) => room.slots.find((s) => s && s.id === id && s.connected))
     .filter(Boolean);
 
   if (activeConnected.length < game.minPlayers) return;
   if (activeConnected.every((p) => p.ready)) {
-    launchActiveGame();
+    launchActiveGame(room);
   }
 }
 
-function applySelectGame(gameId) {
+function applySelectGame(room, gameId) {
+  const session = room.session;
   const game = findGameDef(gameId);
   if (!game || !game.available) return false;
 
-  const connected = getConnectedPlayers();
+  const connected = getConnectedPlayers(room);
   if (connected.length < game.minPlayers) return false;
 
   const prevScene = session.scene;
@@ -551,7 +689,7 @@ function applySelectGame(gameId) {
   session.pausedByPlayer = null;
   session.lastResult = null;
 
-  for (const s of slots) {
+  for (const s of room.slots) {
     if (s) s.ready = false;
   }
 
@@ -576,17 +714,18 @@ function applySelectGame(gameId) {
     session.scene = 'pregame';
   }
 
-  broadcastSessionState(prevScene);
+  broadcastSessionState(room, prevScene);
   return true;
 }
 
-function ensurePlayableHighlight() {
+function ensurePlayableHighlight(room) {
+  const session = room.session;
   if (session.scene === 'lobby') {
     session.highlightedGameIndex = 0;
     return;
   }
   if (session.scene !== 'menu') return;
-  const connected = getConnectedPlayers();
+  const connected = getConnectedPlayers(room);
   if (
     !Number.isInteger(session.highlightedGameIndex) ||
     session.highlightedGameIndex < 0 ||
@@ -603,14 +742,15 @@ function ensurePlayableHighlight() {
   }
 }
 
-function handleHostAction(msg, fromDisplay) {
+function handleHostAction(room, msg, fromDisplay) {
+  const session = room.session;
   const action = msg.action;
   const prevScene = session.scene;
 
   if (action === 'open_menu') {
-    if (session.scene === 'lobby' && getConnectedPlayers().length >= 1) {
+    if (session.scene === 'lobby' && getConnectedPlayers(room).length >= 1) {
       session.scene = 'menu';
-      broadcastSessionState(prevScene);
+      broadcastSessionState(room, prevScene);
     }
     return;
   }
@@ -620,7 +760,7 @@ function handleHostAction(msg, fromDisplay) {
       session.scene = 'lobby';
       session.selectedGameId = null;
       session.activePlayerIds = [];
-      broadcastSessionState(prevScene);
+      broadcastSessionState(room, prevScene);
     }
     return;
   }
@@ -630,21 +770,21 @@ function handleHostAction(msg, fromDisplay) {
     const idx = Number(msg.index);
     if (Number.isInteger(idx) && idx >= 0 && idx < GAME_CATALOG.length) {
       session.highlightedGameIndex = idx;
-      broadcastSessionState(prevScene);
+      broadcastSessionState(room, prevScene);
     }
     return;
   }
 
   if (action === 'select_game') {
-    if (session.scene !== 'menu' && !(session.scene === 'lobby' && getConnectedPlayers().length >= 1)) return;
+    if (session.scene !== 'menu' && !(session.scene === 'lobby' && getConnectedPlayers(room).length >= 1)) return;
     const targetId = msg.gameId || GAME_CATALOG[session.highlightedGameIndex]?.id;
-    applySelectGame(targetId);
+    applySelectGame(room, targetId);
     return;
   }
 
   if (action === 'toggle_pair_player') {
     if (session.scene !== 'pick_pair' || session.selectedGameId !== 'bara-tirta') return;
-    const target = slots.find((s) => s && s.id === msg.playerId && s.connected);
+    const target = room.slots.find((s) => s && s.id === msg.playerId && s.connected);
     if (!target) return;
     if (session.activePlayerIds.includes(target.id)) {
       session.activePlayerIds = session.activePlayerIds.filter((id) => id !== target.id);
@@ -654,7 +794,7 @@ function handleHostAction(msg, fromDisplay) {
       session.activePlayerIds = [session.activePlayerIds[1], target.id];
     }
     session.gameConfig.roles = buildRolesMap(session.activePlayerIds);
-    broadcastSessionState(prevScene);
+    broadcastSessionState(room, prevScene);
     return;
   }
 
@@ -666,7 +806,7 @@ function handleHostAction(msg, fromDisplay) {
     ) {
       session.activePlayerIds = [session.activePlayerIds[1], session.activePlayerIds[0]];
       session.gameConfig.roles = buildRolesMap(session.activePlayerIds);
-      broadcastSessionState(prevScene);
+      broadcastSessionState(room, prevScene);
     }
     return;
   }
@@ -674,26 +814,26 @@ function handleHostAction(msg, fromDisplay) {
   if (action === 'confirm_pair') {
     if (session.scene !== 'pick_pair' || session.selectedGameId !== 'bara-tirta') return;
     const valid = session.activePlayerIds
-      .map((id) => slots.find((s) => s && s.id === id && s.connected))
+      .map((id) => room.slots.find((s) => s && s.id === id && s.connected))
       .filter(Boolean);
     if (valid.length !== 2) return;
-    for (const s of slots) {
+    for (const s of room.slots) {
       if (s) s.ready = false;
     }
     session.gameConfig.roles = buildRolesMap(session.activePlayerIds);
     session.scene = 'pregame';
-    broadcastSessionState(prevScene);
+    broadcastSessionState(room, prevScene);
     return;
   }
 
   if (action === 'repick_pair') {
     if (session.scene !== 'pregame' || session.selectedGameId !== 'bara-tirta') return;
-    if (getConnectedPlayers().length <= 2) return;
-    for (const s of slots) {
+    if (getConnectedPlayers(room).length <= 2) return;
+    for (const s of room.slots) {
       if (s) s.ready = false;
     }
     session.scene = 'pick_pair';
-    broadcastSessionState(prevScene);
+    broadcastSessionState(room, prevScene);
     return;
   }
 
@@ -729,33 +869,33 @@ function handleHostAction(msg, fromDisplay) {
       }
     }
     if (changed) {
-      broadcastSessionState(prevScene);
+      broadcastSessionState(room, prevScene);
     }
     return;
   }
 
   if (action === 'force_start') {
     if (session.scene === 'pregame') {
-      launchActiveGame();
+      launchActiveGame(room);
     }
     return;
   }
 
   if (action === 'play_again') {
     if (session.scene === 'result' && session.selectedGameId) {
-      purgeOfflineReservedSlots();
-      for (const s of slots) {
+      purgeOfflineReservedSlots(room);
+      for (const s of room.slots) {
         if (s) s.ready = false;
       }
       session.pausedByDisconnect = [];
       session.pausedByPlayer = null;
-      const connected = getConnectedPlayers();
+      const connected = getConnectedPlayers(room);
       const game = findGameDef(session.selectedGameId);
       if (!game || connected.length < game.minPlayers) {
         session.scene = 'menu';
         session.selectedGameId = null;
         session.activePlayerIds = [];
-        broadcastSessionState(prevScene);
+        broadcastSessionState(room, prevScene);
         return;
       }
       if (game.id === 'bara-tirta') {
@@ -784,25 +924,25 @@ function handleHostAction(msg, fromDisplay) {
         );
         session.scene = 'pregame';
       }
-      broadcastSessionState(prevScene);
+      broadcastSessionState(room, prevScene);
     }
     return;
   }
 
   if (action === 'choose_other_game') {
     if (session.scene === 'playing' || session.scene === 'paused') {
-      sendJson(displayWs, { t: 'abort_game' });
+      sendJson(room.displayWs, { t: 'abort_game' });
     }
-    purgeOfflineReservedSlots();
-    session.scene = getConnectedPlayers().length === 0 ? 'lobby' : 'menu';
+    purgeOfflineReservedSlots(room);
+    session.scene = getConnectedPlayers(room).length === 0 ? 'lobby' : 'menu';
     session.selectedGameId = null;
     session.activePlayerIds = [];
     session.pausedByDisconnect = [];
     session.pausedByPlayer = null;
-    for (const s of slots) {
+    for (const s of room.slots) {
       if (s) s.ready = false;
     }
-    broadcastSessionState(prevScene);
+    broadcastSessionState(room, prevScene);
     return;
   }
 
@@ -811,15 +951,15 @@ function handleHostAction(msg, fromDisplay) {
     if (session.pausedByDisconnect.length > 0) return;
     session.scene = 'playing';
     session.pausedByPlayer = null;
-    sendJson(displayWs, { t: 'pause_state', paused: false, pausedByDisconnect: [], pausedByPlayer: null });
-    broadcastSessionState(prevScene);
+    sendJson(room.displayWs, { t: 'pause_state', paused: false, pausedByDisconnect: [], pausedByPlayer: null });
+    broadcastSessionState(room, prevScene);
     return;
   }
 
   if (action === 'continue_without_offline') {
     if (session.scene !== 'paused') return;
     session.activePlayerIds = session.activePlayerIds.filter((id) => {
-      const p = slots.find((s) => s && s.id === id);
+      const p = room.slots.find((s) => s && s.id === id);
       return Boolean(p && p.connected);
     });
     session.pausedByDisconnect = [];
@@ -827,15 +967,15 @@ function handleHostAction(msg, fromDisplay) {
     const game = findGameDef(session.selectedGameId);
     const minNeeded = game ? game.minPlayers : 1;
     if (!game || session.activePlayerIds.length < minNeeded) {
-      sendJson(displayWs, { t: 'abort_game' });
+      sendJson(room.displayWs, { t: 'abort_game' });
       session.scene = 'menu';
       session.selectedGameId = null;
-      broadcastSessionState(prevScene);
+      broadcastSessionState(room, prevScene);
       return;
     }
     session.scene = 'playing';
-    sendJson(displayWs, { t: 'pause_state', paused: false, pausedByDisconnect: [], pausedByPlayer: null });
-    broadcastSessionState(prevScene);
+    sendJson(room.displayWs, { t: 'pause_state', paused: false, pausedByDisconnect: [], pausedByPlayer: null });
+    broadcastSessionState(room, prevScene);
     return;
   }
 
@@ -843,13 +983,13 @@ function handleHostAction(msg, fromDisplay) {
     if (session.scene === 'playing') {
       session.scene = 'paused';
       session.pausedByPlayer = 'Layar Laptop';
-      sendJson(displayWs, { t: 'pause_state', paused: true, pausedByDisconnect: session.pausedByDisconnect, pausedByPlayer: session.pausedByPlayer });
-      broadcastSessionState(prevScene);
+      sendJson(room.displayWs, { t: 'pause_state', paused: true, pausedByDisconnect: session.pausedByDisconnect, pausedByPlayer: session.pausedByPlayer });
+      broadcastSessionState(room, prevScene);
     } else if (session.scene === 'paused' && session.pausedByDisconnect.length === 0) {
       session.scene = 'playing';
       session.pausedByPlayer = null;
-      sendJson(displayWs, { t: 'pause_state', paused: false, pausedByDisconnect: [], pausedByPlayer: null });
-      broadcastSessionState(prevScene);
+      sendJson(room.displayWs, { t: 'pause_state', paused: false, pausedByDisconnect: [], pausedByPlayer: null });
+      broadcastSessionState(room, prevScene);
     }
   }
 }
@@ -863,35 +1003,36 @@ function clearSlotReconnectTimer(slotObj) {
   slotObj.reconnectDeadline = null;
 }
 
-function purgeOfflineReservedSlots() {
-  for (let i = 0; i < slots.length; i += 1) {
-    const s = slots[i];
+function purgeOfflineReservedSlots(room) {
+  for (let i = 0; i < room.slots.length; i += 1) {
+    const s = room.slots[i];
     if (s && !s.connected) {
       clearSlotReconnectTimer(s);
-      slots[i] = null;
-      session.activePlayerIds = session.activePlayerIds.filter((id) => id !== s.id);
+      room.slots[i] = null;
+      room.session.activePlayerIds = room.session.activePlayerIds.filter((id) => id !== s.id);
     }
   }
 }
 
 // Hapus langsung pemain yang keluar/terputus/dikeluarkan agar tidak meninggalkan slot offline.
-function removePlayerAtSlot(idx) {
-  const removed = slots[idx];
+function removePlayerAtSlot(room, idx) {
+  const session = room.session;
+  const removed = room.slots[idx];
   if (!removed) return;
 
   clearSlotReconnectTimer(removed);
-  slots[idx] = null;
-  sendJson(displayWs, { t: 'input', playerId: removed.id, input: {} });
+  room.slots[idx] = null;
+  sendJson(room.displayWs, { t: 'input', playerId: removed.id, input: {} });
   session.activePlayerIds = session.activePlayerIds.filter((id) => id !== removed.id);
   session.pausedByDisconnect = [];
 
   const prevScene = session.scene;
-  const remaining = getConnectedPlayers();
+  const remaining = getConnectedPlayers(room);
   let bumpedBotForSolo = false;
 
   if (remaining.length === 0) {
     if (prevScene === 'playing' || prevScene === 'paused') {
-      sendJson(displayWs, { t: 'abort_game' });
+      sendJson(room.displayWs, { t: 'abort_game' });
     }
     session.scene = 'lobby';
     session.selectedGameId = null;
@@ -899,11 +1040,11 @@ function removePlayerAtSlot(idx) {
     session.pausedByDisconnect = [];
     session.pausedByPlayer = null;
   } else {
-    ensureHost();
+    ensureHost(room);
     if (session.scene === 'playing' || session.scene === 'paused') {
       const game = findGameDef(session.selectedGameId);
       if (!game || session.activePlayerIds.length < game.minPlayers) {
-        sendJson(displayWs, { t: 'abort_game' });
+        sendJson(room.displayWs, { t: 'abort_game' });
         session.scene = 'menu';
         session.selectedGameId = null;
         session.activePlayerIds = [];
@@ -917,7 +1058,7 @@ function removePlayerAtSlot(idx) {
       } else if (remaining.length === 2) {
         session.activePlayerIds = remaining.map((p) => p.id);
         session.gameConfig.roles = buildRolesMap(session.activePlayerIds);
-        for (const s of slots) {
+        for (const s of room.slots) {
           if (s) s.ready = false;
         }
         session.scene = 'pregame';
@@ -934,7 +1075,7 @@ function removePlayerAtSlot(idx) {
         session.activePlayerIds = [];
       } else if (game.id === 'bara-tirta') {
         if (session.activePlayerIds.length < 2) {
-          for (const s of slots) {
+          for (const s of room.slots) {
             if (s) s.ready = false;
           }
           if (remaining.length > 2) {
@@ -955,7 +1096,7 @@ function removePlayerAtSlot(idx) {
         session.gameConfig.botCount = nextBots;
         if (session.activePlayerIds.length === 1 && prevBots === 0 && nextBots > 0) {
           bumpedBotForSolo = true;
-          for (const s of slots) {
+          for (const s of room.slots) {
             if (s) s.ready = false;
           }
         }
@@ -963,19 +1104,29 @@ function removePlayerAtSlot(idx) {
     }
   }
 
-  broadcastSessionState(prevScene);
+  broadcastSessionState(room, prevScene);
   if (session.scene === 'pregame' && !bumpedBotForSolo) {
-    checkAllReadyToStart();
+    checkAllReadyToStart(room);
   }
+  scheduleRoomCleanupIfIdle(room);
 }
 
 function handleControllerDisconnect(ws) {
   if (ws.role !== 'controller' || !ws.playerId) return;
-  const idx = slots.findIndex((s) => s && s.id === ws.playerId && s.ws === ws);
+  const room = getWsRoom(ws);
+  if (!room) {
+    ws.playerId = null;
+    ws.roomCode = null;
+    return;
+  }
+
+  const idx = room.slots.findIndex((s) => s && s.id === ws.playerId && s.ws === ws);
   if (idx === -1) return;
 
-  const slotObj = slots[idx];
+  const session = room.session;
+  const slotObj = room.slots[idx];
   ws.playerId = null;
+  ws.roomCode = null;
 
   const isChainedActive =
     session.selectedGameId === 'rantai-bersama' &&
@@ -985,56 +1136,57 @@ function handleControllerDisconnect(ws) {
   if (isChainedActive) {
     slotObj.connected = false;
     slotObj.ws = null;
-    sendJson(displayWs, { t: 'input', playerId: slotObj.id, input: {} });
+    sendJson(room.displayWs, { t: 'input', playerId: slotObj.id, input: {} });
 
-    if (getConnectedPlayers().length === 0) {
-      purgeOfflineReservedSlots();
-      sendJson(displayWs, { t: 'abort_game' });
+    if (getConnectedPlayers(room).length === 0) {
+      purgeOfflineReservedSlots(room);
+      sendJson(room.displayWs, { t: 'abort_game' });
       const prevScene = session.scene;
       session.scene = 'lobby';
       session.selectedGameId = null;
       session.activePlayerIds = [];
       session.pausedByDisconnect = [];
       session.pausedByPlayer = null;
-      broadcastSessionState(prevScene);
+      broadcastSessionState(room, prevScene);
+      scheduleRoomCleanupIfIdle(room);
       return;
     }
 
-    ensureHost();
+    ensureHost(room);
     clearSlotReconnectTimer(slotObj);
     slotObj.reconnectDeadline = Date.now() + CHAINED_RECONNECT_GRACE_MS;
     slotObj.reconnectTimer = setTimeout(() => {
-      if (slots[idx] === slotObj && !slotObj.connected) {
-        removePlayerAtSlot(idx);
+      if (room.slots[idx] === slotObj && !slotObj.connected) {
+        removePlayerAtSlot(room, idx);
       }
     }, CHAINED_RECONNECT_GRACE_MS);
 
-    broadcastSessionState(session.scene);
+    broadcastSessionState(room, session.scene);
     return;
   }
 
   if (IS_VERCEL) {
     slotObj.connected = false;
     slotObj.ws = null;
-    sendJson(displayWs, { t: 'input', playerId: slotObj.id, input: {} });
+    sendJson(room.displayWs, { t: 'input', playerId: slotObj.id, input: {} });
 
-    ensureHost();
+    ensureHost(room);
     clearSlotReconnectTimer(slotObj);
     slotObj.reconnectDeadline = Date.now() + VERCEL_RECONNECT_GRACE_MS;
     slotObj.reconnectTimer = setTimeout(() => {
-      if (slots[idx] === slotObj && !slotObj.connected) {
-        removePlayerAtSlot(idx);
+      if (room.slots[idx] === slotObj && !slotObj.connected) {
+        removePlayerAtSlot(room, idx);
       }
     }, VERCEL_RECONNECT_GRACE_MS);
     if (typeof slotObj.reconnectTimer.unref === 'function') {
       slotObj.reconnectTimer.unref();
     }
 
-    broadcastSessionState(session.scene);
+    broadcastSessionState(room, session.scene);
     return;
   }
 
-  removePlayerAtSlot(idx);
+  removePlayerAtSlot(room, idx);
 }
 
 wss.on('connection', (ws, req) => {
@@ -1045,6 +1197,7 @@ wss.on('connection', (ws, req) => {
   ws.isAlive = true;
   ws.role = null;
   ws.playerId = null;
+  ws.roomCode = null;
 
   ws.on('pong', () => {
     ws.isAlive = true;
@@ -1062,9 +1215,10 @@ wss.on('connection', (ws, req) => {
     // Jalur cepat untuk input real-time dari HP ke layar game laptop.
     if (msg.t === 'input') {
       if (ws.role !== 'controller' || !ws.playerId) return;
-      if (session.scene !== 'playing') return;
-      if (displayWs && displayWs.readyState === WebSocket.OPEN) {
-        displayWs.send(JSON.stringify({
+      const room = getWsRoom(ws);
+      if (!room || room.session.scene !== 'playing') return;
+      if (room.displayWs && room.displayWs.readyState === WebSocket.OPEN) {
+        room.displayWs.send(JSON.stringify({
           t: 'input',
           playerId: ws.playerId,
           input: msg.input && typeof msg.input === 'object' ? msg.input : {}
@@ -1074,37 +1228,50 @@ wss.on('connection', (ws, req) => {
     }
 
     if (msg.t === 'register_display') {
-      if (displayWs && displayWs !== ws && displayWs.readyState === WebSocket.OPEN) {
-        displayWs.close(4001, 'Display digantikan');
+      const prevRoom = getWsRoom(ws);
+      if (prevRoom && prevRoom.displayWs === ws) {
+        prevRoom.displayWs = null;
+        scheduleRoomCleanupIfIdle(prevRoom);
       }
+
+      const room = allocateDisplayRoom(ws, msg.roomCode);
       ws.role = 'display';
-      displayWs = ws;
-      sendJson(ws, { t: 'server_info', ...getServerInfo(req) });
-      broadcastSessionState(session.scene);
+      ws.roomCode = room.code;
+      room.displayWs = ws;
+      touchRoom(room);
+
+      sendJson(ws, { t: 'server_info', ...getServerInfo(req, room.code) });
+      broadcastSessionState(room, room.session.scene);
       return;
     }
 
     if (msg.t === 'check_session') {
       const playerId = typeof msg.playerId === 'string' ? msg.playerId.trim().slice(0, 64) : '';
       const roomCode = typeof msg.roomCode === 'string' ? msg.roomCode.trim() : '';
-      if (!playerId) return;
-      if (roomCode && roomCode !== ROOM_CODE) return;
+      if (!playerId || !/^\d{4}$/.test(roomCode)) return;
 
-      const existing = slots.find((s) => s && s.id === playerId);
+      const room = rooms.get(roomCode);
+      if (!room) return;
+
+      const existing = room.slots.find((s) => s && s.id === playerId);
       if (!existing) return;
 
+      touchRoom(room);
       if (existing.ws && existing.ws !== ws && existing.ws.readyState === WebSocket.OPEN) {
         existing.ws.playerId = null;
+        existing.ws.roomCode = null;
         existing.ws.close(4000, 'Disambungkan dari tab lain');
       }
 
       clearSlotReconnectTimer(existing);
       ws.role = 'controller';
       ws.playerId = existing.id;
+      ws.roomCode = room.code;
       existing.ws = ws;
       existing.connected = true;
       existing.lastSentLayout = null;
 
+      const session = room.session;
       const prevScene = session.scene;
       session.pausedByDisconnect = session.pausedByDisconnect.filter((n) => n !== existing.name);
       const resumedFromDisconnect =
@@ -1114,33 +1281,38 @@ wss.on('connection', (ws, req) => {
 
       if (resumedFromDisconnect) {
         session.scene = 'playing';
-        sendJson(displayWs, { t: 'pause_state', paused: false, pausedByDisconnect: [], pausedByPlayer: null });
+        sendJson(room.displayWs, { t: 'pause_state', paused: false, pausedByDisconnect: [], pausedByPlayer: null });
       }
 
-      ensureHost();
-      if (session.scene === 'lobby' && getConnectedPlayers().length >= 1) {
+      ensureHost(room);
+      if (session.scene === 'lobby' && getConnectedPlayers(room).length >= 1) {
         session.scene = 'menu';
       }
       sendJson(ws, {
         t: 'joined',
         reconnected: true,
+        roomCode: room.code,
         player: publicPlayer(existing),
-        controllerLayout: getControllerLayoutForPlayer(existing)
+        controllerLayout: getControllerLayoutForPlayer(room, existing)
       });
-      broadcastSessionState(prevScene);
+      broadcastSessionState(room, prevScene);
       return;
     }
 
     if (msg.t === 'join') {
       const roomCode = typeof msg.roomCode === 'string' ? msg.roomCode.trim() : '';
-      if (roomCode !== ROOM_CODE) {
+      const room = /^\d{4}$/.test(roomCode) ? rooms.get(roomCode) : null;
+      if (!room) {
         sendJson(ws, {
           t: 'join_error',
           code: 'INVALID_ROOM',
-          message: 'Kode ruangan 4 digit tidak cocok. Periksa kode yang tampil di layar laptop.'
+          message: 'Kode ruangan 4 digit tidak ditemukan. Periksa kode yang tampil di layar laptop.'
         });
         return;
       }
+
+      touchRoom(room);
+      const session = room.session;
 
       const playerId = typeof msg.playerId === 'string' && msg.playerId.trim().length > 0
         ? msg.playerId.trim().slice(0, 64)
@@ -1150,18 +1322,20 @@ wss.on('connection', (ws, req) => {
       const canReclaimByName =
         session.selectedGameId === 'rantai-bersama' &&
         (session.scene === 'playing' || session.scene === 'paused');
-      const existing = slots.find((s) => s && s.id === playerId) ||
+      const existing = room.slots.find((s) => s && s.id === playerId) ||
         (canReclaimByName && cleanJoinName
-          ? slots.find((s) => s && !s.connected && s.name.toLowerCase() === cleanJoinName.toLowerCase())
+          ? room.slots.find((s) => s && !s.connected && s.name.toLowerCase() === cleanJoinName.toLowerCase())
           : null);
       if (existing) {
         clearSlotReconnectTimer(existing);
         if (existing.ws && existing.ws !== ws && existing.ws.readyState === WebSocket.OPEN) {
           existing.ws.playerId = null;
+          existing.ws.roomCode = null;
           existing.ws.close(4000, 'Disambungkan dari tab lain');
         }
         ws.role = 'controller';
         ws.playerId = existing.id;
+        ws.roomCode = room.code;
         existing.ws = ws;
         existing.connected = true;
         existing.lastSentLayout = null;
@@ -1176,24 +1350,25 @@ wss.on('connection', (ws, req) => {
         const prevScene = session.scene;
         if (session.scene === 'paused' && session.pausedByDisconnect.length === 0 && !session.pausedByPlayer) {
           session.scene = 'playing';
-          sendJson(displayWs, { t: 'pause_state', paused: false, pausedByDisconnect: [], pausedByPlayer: null });
+          sendJson(room.displayWs, { t: 'pause_state', paused: false, pausedByDisconnect: [], pausedByPlayer: null });
         }
 
-        ensureHost();
-        if (session.scene === 'lobby' && getConnectedPlayers().length >= 1) {
+        ensureHost(room);
+        if (session.scene === 'lobby' && getConnectedPlayers(room).length >= 1) {
           session.scene = 'menu';
         }
         sendJson(ws, {
           t: 'joined',
           reconnected: true,
+          roomCode: room.code,
           player: publicPlayer(existing),
-          controllerLayout: getControllerLayoutForPlayer(existing)
+          controllerLayout: getControllerLayoutForPlayer(room, existing)
         });
-        broadcastSessionState(prevScene);
+        broadcastSessionState(room, prevScene);
         return;
       }
 
-      const openIndex = slots.findIndex((s) => s === null);
+      const openIndex = room.slots.findIndex((s) => s === null);
       if (openIndex === -1) {
         sendJson(ws, {
           t: 'join_error',
@@ -1204,7 +1379,7 @@ wss.on('connection', (ws, req) => {
       }
 
       const theme = PLAYER_SLOTS[openIndex];
-      const hasHost = Boolean(getHostPlayer());
+      const hasHost = Boolean(getHostPlayer(room));
       const newPlayer = {
         slot: openIndex,
         id: playerId,
@@ -1224,9 +1399,10 @@ wss.on('connection', (ws, req) => {
         ws
       };
 
-      slots[openIndex] = newPlayer;
+      room.slots[openIndex] = newPlayer;
       ws.role = 'controller';
       ws.playerId = newPlayer.id;
+      ws.roomCode = room.code;
 
       const prevScene = session.scene;
       // Jika pemain baru bergabung saat pra-game game 2-4 pemain, ikutkan ke daftar siap.
@@ -1244,40 +1420,47 @@ wss.on('connection', (ws, req) => {
         }
       }
 
-      ensureHost();
-      if (session.scene === 'lobby' && getConnectedPlayers().length >= 1) {
+      ensureHost(room);
+      if (session.scene === 'lobby' && getConnectedPlayers(room).length >= 1) {
         session.scene = 'menu';
       }
       sendJson(ws, {
         t: 'joined',
         reconnected: false,
+        roomCode: room.code,
         player: publicPlayer(newPlayer),
-        controllerLayout: getControllerLayoutForPlayer(newPlayer)
+        controllerLayout: getControllerLayoutForPlayer(room, newPlayer)
       });
-      broadcastSessionState(prevScene);
+      broadcastSessionState(room, prevScene);
       return;
     }
 
+    const room = getWsRoom(ws);
+    if (!room) return;
+    touchRoom(room);
+    const session = room.session;
+
     if (msg.t === 'leave') {
       if (ws.role !== 'controller' || !ws.playerId) return;
-      const idx = slots.findIndex((s) => s && s.id === ws.playerId);
+      const idx = room.slots.findIndex((s) => s && s.id === ws.playerId);
       if (idx === -1) return;
 
       ws.playerId = null;
+      ws.roomCode = null;
       sendJson(ws, { t: 'left_ok' });
-      removePlayerAtSlot(idx);
+      removePlayerAtSlot(room, idx);
       return;
     }
 
     if (msg.t === 'host_action') {
       if (ws.role === 'display') {
-        handleHostAction(msg, true);
+        handleHostAction(room, msg, true);
         return;
       }
       if (ws.role === 'controller' && ws.playerId) {
-        const player = slots.find((s) => s && s.id === ws.playerId);
+        const player = room.slots.find((s) => s && s.id === ws.playerId);
         if (player && player.isHost) {
-          handleHostAction(msg, false);
+          handleHostAction(room, msg, false);
         }
       }
       return;
@@ -1285,11 +1468,11 @@ wss.on('connection', (ws, req) => {
 
     if (msg.t === 'player_ready') {
       if (ws.role !== 'controller' || !ws.playerId || session.scene !== 'pregame') return;
-      const player = slots.find((s) => s && s.id === ws.playerId);
+      const player = room.slots.find((s) => s && s.id === ws.playerId);
       if (!player || !session.activePlayerIds.includes(player.id)) return;
       player.ready = typeof msg.ready === 'boolean' ? msg.ready : !player.ready;
-      broadcastSessionState(session.scene);
-      checkAllReadyToStart();
+      broadcastSessionState(room, session.scene);
+      checkAllReadyToStart(room);
       return;
     }
 
@@ -1298,7 +1481,7 @@ wss.on('connection', (ws, req) => {
       const prevScene = session.scene;
       let actorName = 'Layar Laptop';
       if (ws.role === 'controller' && ws.playerId) {
-        const p = slots.find((s) => s && s.id === ws.playerId);
+        const p = room.slots.find((s) => s && s.id === ws.playerId);
         if (!p || !session.activePlayerIds.includes(p.id)) return;
         actorName = p.name;
       } else if (ws.role !== 'display') {
@@ -1308,35 +1491,35 @@ wss.on('connection', (ws, req) => {
       if (session.scene === 'playing') {
         session.scene = 'paused';
         session.pausedByPlayer = actorName;
-        sendJson(displayWs, {
+        sendJson(room.displayWs, {
           t: 'pause_state',
           paused: true,
           pausedByDisconnect: [...session.pausedByDisconnect],
           pausedByPlayer: session.pausedByPlayer
         });
-        broadcastSessionState(prevScene);
+        broadcastSessionState(room, prevScene);
       } else if (session.scene === 'paused' && session.pausedByDisconnect.length === 0) {
         session.scene = 'playing';
         session.pausedByPlayer = null;
-        sendJson(displayWs, {
+        sendJson(room.displayWs, {
           t: 'pause_state',
           paused: false,
           pausedByDisconnect: [],
           pausedByPlayer: null
         });
-        broadcastSessionState(prevScene);
+        broadcastSessionState(room, prevScene);
       }
       return;
     }
 
     if (msg.t === 'cheer') {
       if (ws.role !== 'controller' || !ws.playerId || session.scene !== 'playing') return;
-      const player = slots.find((s) => s && s.id === ws.playerId);
+      const player = room.slots.find((s) => s && s.id === ws.playerId);
       if (!player || !ALLOWED_CHEERS.has(msg.emoji)) return;
       const nowMs = Date.now();
       if (player.lastCheerAt && nowMs - player.lastCheerAt < 250) return;
       player.lastCheerAt = nowMs;
-      sendJson(displayWs, {
+      sendJson(room.displayWs, {
         t: 'cheer',
         playerId: player.id,
         playerName: player.name,
@@ -1349,7 +1532,7 @@ wss.on('connection', (ws, req) => {
     if (ws.role === 'display') {
       if (msg.t === 'game_state' && msg.states && typeof msg.states === 'object') {
         for (const [playerId, playerState] of Object.entries(msg.states)) {
-          const target = slots.find((s) => s && s.id === playerId && s.connected);
+          const target = room.slots.find((s) => s && s.id === playerId && s.connected);
           if (target && target.ws && target.ws.readyState === WebSocket.OPEN) {
             sendJson(target.ws, { t: 'game_state', state: playerState });
           }
@@ -1358,7 +1541,7 @@ wss.on('connection', (ws, req) => {
       }
 
       if (msg.t === 'haptic') {
-        const target = slots.find((s) => s && s.id === msg.playerId && s.connected);
+        const target = room.slots.find((s) => s && s.id === msg.playerId && s.connected);
         if (target && target.ws && target.ws.readyState === WebSocket.OPEN) {
           sendJson(target.ws, { t: 'haptic', kind: msg.kind });
         }
@@ -1373,7 +1556,7 @@ wss.on('connection', (ws, req) => {
 
         for (const [playerId, ptsRaw] of Object.entries(pointsMap)) {
           const pts = Number(ptsRaw) || 0;
-          const p = slots.find((s) => s && s.id === playerId);
+          const p = room.slots.find((s) => s && s.id === playerId);
           if (p) {
             p.sessionScore += pts;
             if (game && game.id === 'bara-tirta') {
@@ -1386,16 +1569,16 @@ wss.on('connection', (ws, req) => {
           if (msg.summary && msg.summary.isCoop) {
             if (Number(msg.summary.stars) > 0 || msg.summary.won) {
               for (const pid of ranking) {
-                const coopWinner = slots.find((s) => s && s.id === pid);
+                const coopWinner = room.slots.find((s) => s && s.id === pid);
                 if (coopWinner) coopWinner.gamesWon += 1;
               }
             }
           } else {
-            const winner = slots.find((s) => s && s.id === ranking[0]);
+            const winner = room.slots.find((s) => s && s.id === ranking[0]);
             if (winner) winner.gamesWon += 1;
           }
         }
-        purgeOfflineReservedSlots();
+        purgeOfflineReservedSlots(room);
 
         if (game && game.id === 'bara-tirta' && msg.summary && msg.summary.isCoop) {
           const lvlId = Number(msg.summary.levelId) || 1;
@@ -1441,14 +1624,14 @@ wss.on('connection', (ws, req) => {
         session.scene = 'result';
         session.pausedByDisconnect = [];
         session.pausedByPlayer = null;
-        broadcastSessionState(prevScene);
+        broadcastSessionState(room, prevScene);
         return;
       }
 
       if (msg.t === 'kick_player') {
         const idx = Number(msg.slot);
         if (!Number.isInteger(idx) || idx < 0 || idx >= MAX_PLAYERS) return;
-        const target = slots[idx];
+        const target = room.slots[idx];
         if (!target) return;
 
         if (target.ws && target.ws.readyState === WebSocket.OPEN) {
@@ -1457,18 +1640,21 @@ wss.on('connection', (ws, req) => {
             message: 'Slot kamu dikosongkan dari layar utama.'
           });
           target.ws.playerId = null;
+          target.ws.roomCode = null;
           target.ws.close(4002, 'Kicked from hub');
         }
 
-        removePlayerAtSlot(idx);
+        removePlayerAtSlot(room, idx);
       }
     }
   });
 
   ws.on('close', () => {
-    if (ws.role === 'display' && displayWs === ws) {
-      displayWs = null;
-      broadcastSessionState(session.scene);
+    const room = getWsRoom(ws);
+    if (ws.role === 'display' && room && room.displayWs === ws) {
+      room.displayWs = null;
+      broadcastSessionState(room, room.session.scene);
+      scheduleRoomCleanupIfIdle(room);
       return;
     }
     handleControllerDisconnect(ws);
@@ -1483,6 +1669,13 @@ const heartbeatTimer = setInterval(() => {
     }
     client.isAlive = false;
     client.ping();
+  }
+  const now = Date.now();
+  for (const [code, room] of rooms.entries()) {
+    const noDisplay = !room.displayWs || room.displayWs.readyState !== WebSocket.OPEN;
+    if (noDisplay && now - room.lastActivityAt > ROOM_ORPHAN_TTL_MS) {
+      deleteRoom(code);
+    }
   }
 }, HEARTBEAT_MS);
 if (typeof heartbeatTimer.unref === 'function') {
@@ -1511,14 +1704,14 @@ if (!IS_VERCEL && require.main === module) {
   });
 
   server.listen(activePort, '0.0.0.0', () => {
-    const info = getServerInfo();
+    const info = getServerInfo(null, DEFAULT_ROOM_CODE);
     console.log('\nPOJOK ARKADE server aktif');
     console.log(`  Layar Utama (Laptop) : http://localhost:${activePort}`);
     console.log(`  Kontroler (HP)       : ${info.controllerUrl}`);
     if (info.publicOrigin) {
       console.log(`  URL Publik           : ${info.publicOrigin}`);
     }
-    console.log(`  Kode Ruangan         : ${info.roomCode}`);
+    console.log(`  Kode Ruangan Awal    : ${info.roomCode}`);
     if (info.ips.length > 1) {
       console.log('  IP Lokal Terdeteksi  :');
       for (const item of info.ips) {
