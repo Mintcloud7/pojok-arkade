@@ -24,10 +24,15 @@ const { WebSocketServer, WebSocket } = require('ws');
 
 const BASE_PORT = Number(process.env.PORT) || 3000;
 let activePort = BASE_PORT;
+const IS_VERCEL = Boolean(process.env.VERCEL);
 const MAX_PLAYERS = 4;
 const HEARTBEAT_MS = 4000;
 const CHAINED_RECONNECT_GRACE_MS = 30000;
-const ROOM_CODE = String(Math.floor(1000 + Math.random() * 9000));
+const VERCEL_RECONNECT_GRACE_MS = 8000;
+const ENV_ROOM_CODE = String(process.env.ROOM_CODE || '').trim();
+const ROOM_CODE = /^\d{4}$/.test(ENV_ROOM_CODE)
+  ? ENV_ROOM_CODE
+  : String(Math.floor(1000 + Math.random() * 9000));
 
 const BOT_NAMES_BY_GAME = {
   'neon-arena': ['BOT NOVA', 'BOT PULSE', 'BOT VORTEX'],
@@ -248,7 +253,7 @@ app.get('/api/server-info', (req, res) => {
 });
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, path: '/ws' });
 
 let displayWs = null;
 const slots = Array(MAX_PLAYERS).fill(null);
@@ -1006,6 +1011,27 @@ function handleControllerDisconnect(ws) {
     return;
   }
 
+  if (IS_VERCEL) {
+    slotObj.connected = false;
+    slotObj.ws = null;
+    sendJson(displayWs, { t: 'input', playerId: slotObj.id, input: {} });
+
+    ensureHost();
+    clearSlotReconnectTimer(slotObj);
+    slotObj.reconnectDeadline = Date.now() + VERCEL_RECONNECT_GRACE_MS;
+    slotObj.reconnectTimer = setTimeout(() => {
+      if (slots[idx] === slotObj && !slotObj.connected) {
+        removePlayerAtSlot(idx);
+      }
+    }, VERCEL_RECONNECT_GRACE_MS);
+    if (typeof slotObj.reconnectTimer.unref === 'function') {
+      slotObj.reconnectTimer.unref();
+    }
+
+    broadcastSessionState(session.scene);
+    return;
+  }
+
   removePlayerAtSlot(idx);
 }
 
@@ -1457,6 +1483,9 @@ const heartbeatTimer = setInterval(() => {
     client.ping();
   }
 }, HEARTBEAT_MS);
+if (typeof heartbeatTimer.unref === 'function') {
+  heartbeatTimer.unref();
+}
 
 wss.on('close', () => {
   clearInterval(heartbeatTimer);
@@ -1467,31 +1496,35 @@ wss.on('error', (err) => {
   console.error('WebSocketServer error:', err);
 });
 
-server.on('error', (err) => {
-  if (err && err.code === 'EADDRINUSE' && !process.env.PORT && activePort < BASE_PORT + 10) {
-    console.warn(`Port ${activePort} sedang dipakai aplikasi lain, mencoba port ${activePort + 1}...`);
-    activePort += 1;
-    server.listen(activePort, '0.0.0.0');
-    return;
-  }
-  console.error('Gagal menjalankan server:', err);
-  process.exit(1);
-});
-
-server.listen(activePort, '0.0.0.0', () => {
-  const info = getServerInfo();
-  console.log('\nPOJOK ARKADE server aktif');
-  console.log(`  Layar Utama (Laptop) : http://localhost:${activePort}`);
-  console.log(`  Kontroler (HP)       : ${info.controllerUrl}`);
-  if (info.publicOrigin) {
-    console.log(`  URL Publik           : ${info.publicOrigin}`);
-  }
-  console.log(`  Kode Ruangan         : ${info.roomCode}`);
-  if (info.ips.length > 1) {
-    console.log('  IP Lokal Terdeteksi  :');
-    for (const item of info.ips) {
-      console.log(`    - ${item.name}: http://${item.address}:${activePort}/controller?room=${info.roomCode}`);
+if (!IS_VERCEL && require.main === module) {
+  server.on('error', (err) => {
+    if (err && err.code === 'EADDRINUSE' && !process.env.PORT && activePort < BASE_PORT + 10) {
+      console.warn(`Port ${activePort} sedang dipakai aplikasi lain, mencoba port ${activePort + 1}...`);
+      activePort += 1;
+      server.listen(activePort, '0.0.0.0');
+      return;
     }
-  }
-  console.log('');
-});
+    console.error('Gagal menjalankan server:', err);
+    process.exit(1);
+  });
+
+  server.listen(activePort, '0.0.0.0', () => {
+    const info = getServerInfo();
+    console.log('\nPOJOK ARKADE server aktif');
+    console.log(`  Layar Utama (Laptop) : http://localhost:${activePort}`);
+    console.log(`  Kontroler (HP)       : ${info.controllerUrl}`);
+    if (info.publicOrigin) {
+      console.log(`  URL Publik           : ${info.publicOrigin}`);
+    }
+    console.log(`  Kode Ruangan         : ${info.roomCode}`);
+    if (info.ips.length > 1) {
+      console.log('  IP Lokal Terdeteksi  :');
+      for (const item of info.ips) {
+        console.log(`    - ${item.name}: http://${item.address}:${activePort}/controller?room=${info.roomCode}`);
+      }
+    }
+    console.log('');
+  });
+}
+
+module.exports = server;

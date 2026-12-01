@@ -1004,7 +1004,7 @@ function connectWebSocket() {
   setConnBanner(true, 'Menghubungkan ke server POJOK ARKADE...', false);
 
   try {
-    ws = new WebSocket(`${proto}//${window.location.host}`);
+    ws = new WebSocket(`${proto}//${window.location.host}/ws`);
   } catch {
     scheduleReconnect();
     return;

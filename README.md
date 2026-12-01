@@ -12,7 +12,7 @@ Hub game multiplayer lokal untuk dimainkan bersama di satu layar utama (laptop/P
 ## Cara Menjalankan di Laptop (Mode Wi-Fi Lokal)
 
 1. Pastikan **Node.js versi 22.12 atau lebih baru** (direkomendasikan Node 22 LTS atau 24) sudah terpasang.
-2. Buka terminal di folder proyek dan pasang dependensi:
+2. Buka terminal di folder proyek dan pasang dependensi (sekaligus menyalin aset Three.js & Matter.js ke `public/vendor/`):
    ```bash
    npm install
    ```
@@ -24,31 +24,37 @@ Hub game multiplayer lokal untuk dimainkan bersama di satu layar utama (laptop/P
 4. Buka browser di laptop dan kunjungi `http://localhost:3000`.
 5. Pindai **Kode QR** atau buka alamat kontroler di HP yang terhubung ke **jaringan Wi-Fi yang sama**, lalu masukkan nama dan **Kode Ruangan 4 digit**. Pemain pertama menjadi **KAPTEN** yang dapat memilih game.
 
-## Deploy Online (Render / Railway)
+## Deploy Online (Vercel / Render / Railway)
 
-`POJOK ARKADE` menggunakan server HTTP Express dan **WebSocket persisten (`ws`)** dengan state ruangan di memori, sehingga tidak cocok dijalankan di Vercel Serverless Functions (yang bersifat stateless dan menutup koneksi WebSocket).
+### Opsi 1: Vercel (Express + WebSockets di Fluid Compute)
 
-Gunakan platform Node.js persisten seperti **Render** atau **Railway** agar laptop dan HP bisa terhubung melalui HTTPS/WSS dari internet tanpa harus berada di satu Wi-Fi lokal:
+Proyek ini sudah dikonfigurasi agar berjalan di **Vercel Functions dengan Fluid Compute** (`vercel.json`):
+- [server.js](server.js) mengekspor HTTP server (`module.exports = server`) dengan endpoint WebSocket `/ws`, `/api/server-info`, dan `/healthz`.
+- Skrip `postinstall` (`scripts/copy-vendor.js`) menyalin aset browser Three.js dan Matter.js ke `public/vendor/` agar langsung disajikan oleh Vercel CDN.
+- Pada mode Vercel, server menyediakan jeda sambung ulang (`VERCEL_RECONNECT_GRACE_MS` 8 detik) untuk mengantisipasi batas durasi WebSocket paket Hobby (300 detik) sehingga HP bisa otomatis tersambung ulang ke slot yang sama.
 
-### Opsi 1: Render (Blueprint otomatis via `render.yaml`)
+Catatan Vercel:
+- Di lingkungan serverless multi-instance, state ruangan masih berada di memori instance aktif (jika trafik ramai hingga terpisah antar instance atau ingin multi-room persisten di banyak tab sekaligus, hubungkan Redis seperti Upstash Redis).
+- Kamu juga bisa menetapkan kode ruangan tetap lewat environment variable `ROOM_CODE` (4 digit angka) di Project Settings Vercel.
+
+Langkah deploy di Vercel:
+1. Import repositori GitHub `Mintcloud7/pojok-arkade` di Vercel Dashboard (atau lewat CLI `vercel --prod`).
+2. Pastikan **Node.js Version** berada di `22.x` atau `24.x` (`package.json` sudah mensyaratkan `>=22.12.0`).
+3. Deploy tanpa perlu build command tambahan; buka URL `.vercel.app` di laptop lalu pindai QR dari HP (`https://...` & `wss://.../ws`).
+
+### Opsi 2: Render (Blueprint otomatis via `render.yaml`)
 
 1. Buka dashboard Render (https://dashboard.render.com) dan pilih **New + -> Blueprint** (atau **New Web Service**).
 2. Hubungkan repositori GitHub `Mintcloud7/pojok-arkade`.
-3. Render otomatis membaca file `render.yaml`:
-   - Runtime: `node` (`NODE_VERSION=22.14.0`)
-   - Build Command: `npm ci`
-   - Start Command: `npm start`
-   - Health Check Path: `/healthz`
-4. Setelah aktif, buka URL publik `https://<nama-service>.onrender.com` di laptop. QR code dan tautan kontroler otomatis memakai alamat `https://...` dan WebSocket memakai `wss://...`.
+3. Render otomatis membaca file `render.yaml` (`NODE_VERSION=22.14.0`, `npm ci`, `npm start`, health check `/healthz`) dengan koneksi WebSocket persisten tanpa batas durasi 5 menit.
 
-### Opsi 2: Railway
+### Opsi 3: Railway
 
 1. Buka Railway (https://railway.app/new) dan pilih **Deploy from GitHub repo** -> `Mintcloud7/pojok-arkade`.
-2. Railway otomatis mendeteksi `package.json` (`engines.node >= 22.12.0`) dan `Procfile` (`web: node server.js`), serta menyediakan variabel `PORT` dan HTTPS/WSS secara otomatis.
-3. Opsional: jika memakai domain kustom selain deteksi header proxy, kamu dapat mengisi environment variable `PUBLIC_URL=https://domain-kamu.com`.
+2. Railway otomatis mendeteksi `package.json` dan `Procfile` (`web: node server.js`), serta menyediakan variabel `PORT` dan HTTPS/WSS secara otomatis.
 
 ## Troubleshooting Singkat
 
 - **HP tidak bisa membuka kontroler di mode lokal:** pastikan laptop dan HP di Wi-Fi yang sama, pilih IP LAN lokal (`192.168.x.x`) jika ada beberapa adapter jaringan, atau izinkan Node.js di Windows Defender Firewall.
-- **Wi-Fi kampus/kantor memblokir koneksi antar-perangkat (AP Isolation):** gunakan Hotspot Pribadi HP atau jalankan versi deploy online di Render/Railway.
+- **Wi-Fi kampus/kantor memblokir koneksi antar-perangkat (AP Isolation):** gunakan Hotspot Pribadi HP atau jalankan versi deploy online di Vercel / Render / Railway.
 - **Layar HP meredup saat bermain:** gunakan tombol **Layar Penuh** di kontroler bila didukung browser, atau naikkan batas waktu kunci layar di HP.

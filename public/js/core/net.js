@@ -53,7 +53,7 @@ export class HubNet {
     this.emit('status', 'loading');
 
     try {
-      this.ws = new WebSocket(`${protocol}//${window.location.host}`);
+      this.ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
     } catch {
       this.scheduleReconnect();
       return;

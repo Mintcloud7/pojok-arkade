@@ -4,6 +4,7 @@
   "description": "Hub multiplayer lokal POJOK ARKADE untuk laptop dan kontroler browser HP",
   "main": "server.js",
   "scripts": {
+    "postinstall": "node scripts/copy-vendor.js",
     "start": "node server.js"
   },
   "engines": {
