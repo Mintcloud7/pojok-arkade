@@ -165,8 +165,8 @@
         <p id="siap-track-guest-note" class="muted-text" hidden></p>
 
         <div id="siap-map-box" class="rounds-box" hidden>
-          <span class="field-label">Pilih Peta Dapur (Kapten)</span>
-          <div id="siap-map-grid" class="ctrl-track-grid" role="radiogroup" aria-label="Pilih peta dapur"></div>
+          <span id="siap-map-label" class="field-label">Pilih Peta Dapur (Kapten)</span>
+          <div id="siap-map-grid" class="ctrl-track-grid" role="radiogroup" aria-label="Pilih peta permainan"></div>
         </div>
         <p id="siap-map-guest-note" class="muted-text" hidden></p>
 
@@ -454,6 +454,54 @@
           <button type="button" id="btn-kit-action" class="kit-btn kit-btn-action" aria-label="Aksi potong atau cuci">
             <span class="kit-btn-title">AKSI</span>
             <span id="kit-action-sub" class="kit-btn-sub">Tahan: Potong / Cuci</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Layout 5D: Kontroler LANTAI LAVA -->
+    <section id="view-lava" class="ctrl-view ctrl-game-view lv-layout" aria-label="Kontroler Lantai Lava" hidden>
+      <header class="ctrl-hud-strip lv-hud-strip">
+        <span id="lv-player-pill" class="hud-pill lv-player-pill">P1</span>
+        <span id="lv-round-stat" class="hud-stat">R1/5 | 0 pts</span>
+        <span id="lv-status-pill" class="buff-pill lv-status-pill">SIAP</span>
+        <button id="btn-lv-pause" class="btn-hud-mini" type="button">Jeda</button>
+      </header>
+
+      <div id="lv-pad-surface" class="lv-pad-surface" role="group" aria-label="Kontrol Lantai Lava">
+        <div id="lv-spectator-banner" class="lv-spectator-banner" role="status" aria-live="polite" hidden>
+          <div class="respawn-card">
+            <span class="respawn-kicker">TERSINGKIR RONDE INI</span>
+            <strong class="lv-spec-title">Menonton di Pinggir</strong>
+            <span class="muted-text">Tunggu pemenang ronde ini, kamu ikut lagi di ronde berikutnya.</span>
+          </div>
+        </div>
+
+        <div id="lv-dpad-zone" class="lv-dpad-zone" role="group" aria-label="Arah gerak kiri dan kanan">
+          <button id="btn-lv-left" class="lv-dir-btn" type="button" aria-label="Gerak ke kiri">
+            <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+              <path d="M23 7L10 18L23 29" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="bt-btn-label">KIRI</span>
+          </button>
+          <button id="btn-lv-right" class="lv-dir-btn" type="button" aria-label="Gerak ke kanan">
+            <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+              <path d="M13 7L26 18L13 29" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="bt-btn-label">KANAN</span>
+          </button>
+        </div>
+
+        <div class="lv-action-zone" role="group" aria-label="Tombol dorong dan lompat">
+          <button id="btn-lv-push" class="lv-push-btn" type="button" aria-label="Dorong lawan terdekat">
+            <span class="bt-btn-label">DORONG</span>
+            <span id="lv-push-sub" class="lv-btn-sub">SIAP</span>
+          </button>
+          <button id="btn-lv-jump" class="lv-jump-btn" type="button" aria-label="Lompat">
+            <svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+              <path d="M18 28V9M18 9L9 18M18 9L27 18" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="bt-btn-label">LOMPAT</span>
           </button>
         </div>
       </div>

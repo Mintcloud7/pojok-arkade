@@ -89,7 +89,8 @@ body {
 .ctrl-body[data-layout='drift'],
 .ctrl-body[data-layout='platformer'],
 .ctrl-body[data-layout='chained'],
-.ctrl-body[data-layout='kitchen'] {
+.ctrl-body[data-layout='kitchen'],
+.ctrl-body[data-layout='lava'] {
   user-select: none;
   -webkit-user-select: none;
   overflow: hidden;
@@ -132,7 +133,8 @@ button:disabled {
 .ctrl-body[data-layout='drift'] .ctrl-shell,
 .ctrl-body[data-layout='platformer'] .ctrl-shell,
 .ctrl-body[data-layout='chained'] .ctrl-shell,
-.ctrl-body[data-layout='kitchen'] .ctrl-shell {
+.ctrl-body[data-layout='kitchen'] .ctrl-shell,
+.ctrl-body[data-layout='lava'] .ctrl-shell {
   padding:
     max(0.26rem, env(safe-area-inset-top))
     max(0.5rem, env(safe-area-inset-right))
@@ -193,7 +195,8 @@ button:disabled {
   .ctrl-body[data-layout='drift'] .rotate-overlay,
   .ctrl-body[data-layout='platformer'] .rotate-overlay,
   .ctrl-body[data-layout='chained'] .rotate-overlay,
-  .ctrl-body[data-layout='kitchen'] .rotate-overlay {
+  .ctrl-body[data-layout='kitchen'] .rotate-overlay,
+  .ctrl-body[data-layout='lava'] .rotate-overlay {
     display: flex;
   }
 }
@@ -232,7 +235,8 @@ button:disabled {
 .ctrl-body[data-layout='drift'] .player-bar,
 .ctrl-body[data-layout='platformer'] .player-bar,
 .ctrl-body[data-layout='chained'] .player-bar,
-.ctrl-body[data-layout='kitchen'] .player-bar {
+.ctrl-body[data-layout='kitchen'] .player-bar,
+.ctrl-body[data-layout='lava'] .player-bar {
   min-height: 44px;
   padding: 0.1rem 0.5rem;
 }
@@ -2296,4 +2300,162 @@ button:disabled {
     padding: 0.4rem 0.65rem;
     font-size: 0.8rem;
   }
+}
+
+/* Floor Is Lava Controller Layout (LANTAI LAVA) */
+.ctrl-body[data-layout='lava'] {
+  background-color: #1F2A37;
+}
+
+.lv-layout {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: stretch;
+  gap: 0.4rem;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.ctrl-hud-strip.lv-hud-strip {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.14rem 0.55rem;
+  min-height: 46px;
+  background-color: #13202B;
+  border: 2px solid #D9381E;
+  border-radius: 12px;
+}
+
+.hud-pill.lv-player-pill {
+  font-family: var(--font-display);
+  font-size: 0.86rem;
+  font-weight: 800;
+  padding: 0.22rem 0.7rem;
+  border-radius: 999px;
+  background-color: var(--player-btn);
+  border: 2px solid #FFF8E8;
+  color: #FFFFFF;
+  flex: 0 1 auto;
+  max-width: 34%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lv-status-pill {
+  background-color: #FFF8E8;
+  color: #1C2730;
+  border-color: #0A1B24;
+  font-size: 0.78rem;
+}
+
+.lv-pad-surface {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 0.75rem;
+  touch-action: none;
+}
+
+.lv-spectator-banner {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  background-color: rgba(15, 23, 32, 0.82);
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  text-align: center;
+}
+
+.lv-spec-title {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  color: #1C2730;
+}
+
+.lv-dpad-zone {
+  flex: 1.05;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  touch-action: none;
+}
+
+.lv-action-zone {
+  flex: 0.95;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 0.92fr 1.08fr;
+  gap: 0.6rem;
+  touch-action: none;
+}
+
+.lv-dir-btn,
+.lv-push-btn,
+.lv-jump-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 64px;
+  border-radius: 18px;
+  border: 3px solid #141E26;
+  background-color: #314354;
+  color: #FFF8E8;
+  box-shadow: 0 6px 0 #111920;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: none;
+  transition: transform 0.08s ease, background-color 0.08s ease;
+}
+
+.lv-dir-btn svg,
+.lv-jump-btn svg {
+  width: clamp(40px, 13dvh, 56px);
+  height: clamp(40px, 13dvh, 56px);
+}
+
+.lv-push-btn {
+  background-color: #F4B41A;
+  color: #1C2730;
+  box-shadow: 0 6px 0 #A67205;
+}
+
+.lv-push-btn.is-cooling {
+  opacity: 0.65;
+  background-color: #C7B593;
+  box-shadow: 0 4px 0 #7C6E54;
+}
+
+.lv-jump-btn {
+  background-color: #D9381E;
+  color: #FFFFFF;
+  box-shadow: 0 6px 0 #851D0D;
+}
+
+.lv-btn-sub {
+  font-family: var(--font-body);
+  font-size: clamp(0.75rem, 2.5dvh, 0.9rem);
+  font-weight: 800;
+}
+
+.lv-dir-btn.is-pressed,
+.lv-push-btn.is-pressed,
+.lv-jump-btn.is-pressed {
+  transform: translateY(4px) scale(0.97);
 }

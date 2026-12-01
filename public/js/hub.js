@@ -10,7 +10,8 @@ const GAME_LOADERS = {
   'neon-drift': () => import('./games/neon-drift.js'),
   'bara-tirta': () => import('./games/bara-tirta.js'),
   'rantai-bersama': () => import('./games/rantai-bersama.js'),
-  'dapur-kilat': () => import('./games/dapur-kilat.js')
+  'dapur-kilat': () => import('./games/dapur-kilat.js'),
+  'lantai-lava': () => import('./games/lantai-lava.js')
 };
 
 const dom = {
@@ -68,6 +69,7 @@ const dom = {
   pregameTrackWrap: document.getElementById('pregame-track-wrap'),
   pregameTrackGrid: document.getElementById('pregame-track-grid'),
   pregameMapWrap: document.getElementById('pregame-map-wrap'),
+  pregameMapLabel: document.getElementById('pregame-map-label'),
   pregameMapGrid: document.getElementById('pregame-map-grid'),
   pregameBotsWrap: document.getElementById('pregame-bots-wrap'),
   pregameBotsLabel: document.getElementById('pregame-bots-label'),

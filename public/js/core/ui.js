@@ -107,6 +107,21 @@ export function getGameSvgIllustration(gameId, _accent) {
         <circle cx="110" cy="82" r="7" fill="#FFFDF8" stroke="#1C2730" stroke-width="1.8"/>
       </svg>`;
   }
+  if (gameId === 'lantai-lava') {
+    return `
+      <svg class="game-art" viewBox="0 0 220 120" fill="none" aria-hidden="true">
+        <rect x="4" y="4" width="212" height="112" rx="10" fill="#273545" stroke="#1C2730" stroke-width="3"/>
+        <path d="M4 94 Q32 87 60 94 T116 94 T172 94 T216 94 V116 H4 Z" fill="#E84418"/>
+        <path d="M4 94 Q32 87 60 94 T116 94 T172 94 T216 94" stroke="#FFBE3B" stroke-width="3.5" fill="none"/>
+        <rect x="24" y="66" width="52" height="14" rx="4" fill="#B57B43" stroke="#1C2730" stroke-width="2.2"/>
+        <rect x="84" y="44" width="60" height="16" rx="5" fill="#C84B31" stroke="#1C2730" stroke-width="2.2"/>
+        <rect x="150" y="62" width="46" height="14" rx="4" fill="#7D5A44" stroke="#1C2730" stroke-width="2.2"/>
+        <circle cx="50" cy="52" r="11" fill="#FF5A5F" stroke="#1C2730" stroke-width="2.2"/>
+        <circle cx="114" cy="28" r="12" fill="#3AA8FF" stroke="#1C2730" stroke-width="2.2"/>
+        <circle cx="172" cy="48" r="11" fill="#3BD16F" stroke="#1C2730" stroke-width="2.2"/>
+        <circle cx="114" cy="28" r="17" stroke="#38BDF8" stroke-width="2" stroke-dasharray="4 3"/>
+      </svg>`;
+  }
   return `
     <svg class="game-art" viewBox="0 0 220 120" fill="none" aria-hidden="true">
       <rect x="4" y="4" width="212" height="112" rx="10" fill="#2A1C1B" stroke="#1C2730" stroke-width="3"/>
@@ -451,19 +466,24 @@ export class HubUI {
       }
     }
 
-    // Pilihan peta untuk Dapur Kilat
+    // Pilihan peta ruangan / dapur
     const mapWrap = this.dom.pregameMapWrap;
     const mapGrid = this.dom.pregameMapGrid;
     if (mapWrap && mapGrid) {
       const maps = Array.isArray(game.maps) ? game.maps : [];
-      mapWrap.hidden = game.id !== 'dapur-kilat' || maps.length === 0;
+      const hasMaps = (game.id === 'dapur-kilat' || game.id === 'lantai-lava') && maps.length > 0;
+      mapWrap.hidden = !hasMaps;
+      if (this.dom.pregameMapLabel) {
+        this.dom.pregameMapLabel.textContent =
+          game.id === 'lantai-lava' ? 'Pilih Peta Ruangan (Kapten)' : 'Pilih Peta Dapur (Kapten)';
+      }
       if (!mapWrap.hidden) {
         const selectedMapId = session.gameConfig?.mapId || maps[0].id;
-        const starsMap = session.dapurStars || {};
+        const starsMap = game.id === 'dapur-kilat' ? (session.dapurStars || {}) : {};
         mapGrid.innerHTML = '';
         for (const m of maps) {
           const isSel = m.id === selectedMapId;
-          const earnedStars = Number(starsMap[m.id]) || 0;
+          const earnedStars = game.id === 'dapur-kilat' ? (Number(starsMap[m.id]) || 0) : 0;
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = `hub-track-btn${isSel ? ' is-selected' : ''}`;
@@ -695,6 +715,7 @@ export class HubUI {
 
     const coopBox = this.dom.resultCoopSummary;
     const isKitchen = res.gameId === 'dapur-kilat';
+    const hasMapChoice = isKitchen || res.gameId === 'lantai-lava';
     if (coopBox) {
       coopBox.hidden = !isKitchen;
       if (isKitchen) {
@@ -752,10 +773,10 @@ export class HubUI {
 
     this.dom.btnResultAgain.onclick = onPlayAgain;
     if (this.dom.btnResultChangeMap) {
-      this.dom.btnResultChangeMap.hidden = !isKitchen;
+      this.dom.btnResultChangeMap.hidden = !hasMapChoice;
       this.dom.btnResultChangeMap.onclick = onChangeMap || null;
     }
-    this.dom.btnResultMenu.textContent = isKitchen ? 'Kembali ke Hub' : 'Pilih Game Lain';
+    this.dom.btnResultMenu.textContent = hasMapChoice ? 'Kembali ke Hub' : 'Pilih Game Lain';
     this.dom.btnResultMenu.onclick = onChooseOther;
   }
 

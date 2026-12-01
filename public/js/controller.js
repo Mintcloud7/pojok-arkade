@@ -147,6 +147,7 @@ const dom = {
   siapTrackGrid: document.getElementById('siap-track-grid'),
   siapTrackGuestNote: document.getElementById('siap-track-guest-note'),
   siapMapBox: document.getElementById('siap-map-box'),
+  siapMapLabel: document.getElementById('siap-map-label'),
   siapMapGrid: document.getElementById('siap-map-grid'),
   siapMapGuestNote: document.getElementById('siap-map-guest-note'),
   siapBotsBox: document.getElementById('siap-bots-box'),
@@ -244,6 +245,19 @@ const dom = {
   kitGrabSub: document.getElementById('kit-grab-sub'),
   btnKitAction: document.getElementById('btn-kit-action'),
   kitActionSub: document.getElementById('kit-action-sub'),
+  viewLava: document.getElementById('view-lava'),
+  lvPlayerPill: document.getElementById('lv-player-pill'),
+  lvRoundStat: document.getElementById('lv-round-stat'),
+  lvStatusPill: document.getElementById('lv-status-pill'),
+  btnLvPause: document.getElementById('btn-lv-pause'),
+  lvPadSurface: document.getElementById('lv-pad-surface'),
+  lvSpectatorBanner: document.getElementById('lv-spectator-banner'),
+  lvDpadZone: document.getElementById('lv-dpad-zone'),
+  btnLvLeft: document.getElementById('btn-lv-left'),
+  btnLvRight: document.getElementById('btn-lv-right'),
+  btnLvPush: document.getElementById('btn-lv-push'),
+  lvPushSub: document.getElementById('lv-push-sub'),
+  btnLvJump: document.getElementById('btn-lv-jump'),
   viewCheer: document.getElementById('view-cheer'),
   cheerSub: document.getElementById('cheer-sub'),
   cheerGrid: document.getElementById('cheer-grid'),
@@ -343,6 +357,7 @@ function handleGameState(state) {
   else if (ctrl.layout === 'platformer') renderPlatformerHud();
   else if (ctrl.layout === 'chained') renderChainedHud();
   else if (ctrl.layout === 'kitchen') renderKitchenHud();
+  else if (ctrl.layout === 'lava') renderLavaHud();
 }
 
 const rtcPeer = new ControllerRtcPeer({
@@ -477,6 +492,7 @@ function renderActiveView() {
   dom.viewPlatformer.hidden = true;
   if (dom.viewChained) dom.viewChained.hidden = true;
   if (dom.viewKitchen) dom.viewKitchen.hidden = true;
+  if (dom.viewLava) dom.viewLava.hidden = true;
   dom.viewCheer.hidden = true;
   dom.viewWait.hidden = true;
   dom.btnPadPause.hidden = true;
@@ -504,7 +520,8 @@ function renderActiveView() {
     ctrl.layout === 'drift' ||
     ctrl.layout === 'platformer' ||
     ctrl.layout === 'chained' ||
-    ctrl.layout === 'kitchen';
+    ctrl.layout === 'kitchen' ||
+    ctrl.layout === 'lava';
   if (!isGamePad) {
     ctrl.gameState = null;
     dom.body.dataset.btRole = '';
@@ -558,6 +575,12 @@ function renderActiveView() {
     if (dom.viewKitchen) dom.viewKitchen.hidden = false;
     dom.btnPadPause.hidden = false;
     renderKitchenHud();
+    renderPauseModal();
+  } else if (ctrl.layout === 'lava') {
+    dom.body.dataset.btRole = '';
+    if (dom.viewLava) dom.viewLava.hidden = false;
+    dom.btnPadPause.hidden = false;
+    renderLavaHud();
     renderPauseModal();
   } else if (ctrl.layout === 'penyemangat') {
     dom.viewCheer.hidden = false;
@@ -763,7 +786,11 @@ function renderSiapView() {
   }
 
   const maps = Array.isArray(game.maps) ? game.maps : [];
-  if (game.id === 'dapur-kilat' && maps.length > 0 && dom.siapMapBox && dom.siapMapGrid) {
+  if ((game.id === 'dapur-kilat' || game.id === 'lantai-lava') && maps.length > 0 && dom.siapMapBox && dom.siapMapGrid) {
+    if (dom.siapMapLabel) {
+      dom.siapMapLabel.textContent =
+        game.id === 'lantai-lava' ? 'Pilih Peta Ruangan (Kapten)' : 'Pilih Peta Dapur (Kapten)';
+    }
     const selectedMapId = s.gameConfig?.mapId || maps[0].id;
     const selectedMapObj = maps.find((m) => m.id === selectedMapId) || maps[0];
     if (isHost) {
@@ -1085,11 +1112,12 @@ function renderWaitView() {
       : `Menunggu ${s.hostName || 'Kapten'} memilih langkah berikutnya...`;
     dom.waitPoints.hidden = false;
 
+    const hasMapChoice = res.gameId === 'dapur-kilat' || res.gameId === 'lantai-lava';
     dom.btnResAgain.hidden = !ctrl.self.isHost;
     if (dom.btnResChangeMap) {
-      dom.btnResChangeMap.hidden = !(ctrl.self.isHost && res.gameId === 'dapur-kilat');
+      dom.btnResChangeMap.hidden = !(ctrl.self.isHost && hasMapChoice);
     }
-    dom.btnResMenu.textContent = res.gameId === 'dapur-kilat' ? 'KEMBALI KE HUB' : 'PILIH GAME LAIN';
+    dom.btnResMenu.textContent = hasMapChoice ? 'KEMBALI KE HUB' : 'PILIH GAME LAIN';
     dom.btnResMenu.hidden = !ctrl.self.isHost;
   } else {
     if (s.scene === 'pick_pair') {
@@ -1326,6 +1354,7 @@ function releaseAllInputs() {
   resetBtInputs();
   resetChInputs();
   resetKitchenInputs();
+  resetLvInputs();
   resetBtRestartButton();
 }
 
@@ -1870,7 +1899,9 @@ window.addEventListener('contextmenu', (e) => {
     ctrl.layout === 'arena' ||
     ctrl.layout === 'drift' ||
     ctrl.layout === 'platformer' ||
-    ctrl.layout === 'chained'
+    ctrl.layout === 'chained' ||
+    ctrl.layout === 'kitchen' ||
+    ctrl.layout === 'lava'
   ) {
     e.preventDefault();
   }
@@ -1883,7 +1914,9 @@ const onPortraitChange = (e) => {
     (ctrl.layout === 'arena' ||
       ctrl.layout === 'drift' ||
       ctrl.layout === 'platformer' ||
-      ctrl.layout === 'chained')
+      ctrl.layout === 'chained' ||
+      ctrl.layout === 'kitchen' ||
+      ctrl.layout === 'lava')
   ) {
     releaseAllInputs();
   }
@@ -2632,6 +2665,184 @@ window.addEventListener('mouseup', () => {
     kitInputState.action = false;
     flushKitchenInput(true);
   }
+});
+
+// Kontroler LANTAI LAVA (KIRI, KANAN, DORONG, LOMPAT)
+const LAVA_ITEM_LABELS = {
+  shield: 'PERISAI',
+  super_jump: 'LOMPAT+',
+  freeze_lava: 'LAVA BEKU'
+};
+const lvTouchState = { left: false, right: false, push: false, jump: false };
+const lvSentState = { left: false, right: false, push: false, jump: false };
+const lvMousePointers = new Map();
+
+function renderLavaHud() {
+  const gs = ctrl.gameState || {};
+  if (dom.lvPlayerPill && ctrl.self) {
+    dom.lvPlayerPill.textContent = `P${ctrl.self.slot + 1} ${ctrl.self.name}`;
+  }
+  if (dom.lvRoundStat) {
+    const r = Number(gs.roundNum) || 1;
+    const tot = Number(gs.totalRounds) || 5;
+    const sc = Number(gs.matchScore) || 0;
+    dom.lvRoundStat.textContent = `R${r}/${tot} | ${sc} pts`;
+  }
+  const outRound = gs.status === 'eliminated' || gs.status === 'sinking';
+  if (dom.lvSpectatorBanner) {
+    const wasHidden = dom.lvSpectatorBanner.hidden;
+    dom.lvSpectatorBanner.hidden = !outRound;
+    if (wasHidden && outRound) resetLvInputs();
+  }
+  if (dom.lvStatusPill) {
+    if (outRound) {
+      dom.lvStatusPill.textContent = 'PENONTON';
+    } else if (gs.activeItemType) {
+      const base = LAVA_ITEM_LABELS[gs.activeItemType] || 'ITEM';
+      dom.lvStatusPill.textContent = gs.activeItemTimeSec > 0 ? `${base} ${gs.activeItemTimeSec}s` : base;
+    } else if (gs.lavaFrozen) {
+      dom.lvStatusPill.textContent = 'LAVA BEKU';
+    } else {
+      dom.lvStatusPill.textContent = 'BERTAHAN';
+    }
+  }
+  const cd = Number(gs.pushCooldownSec) || 0;
+  if (dom.btnLvPush) dom.btnLvPush.classList.toggle('is-cooling', cd > 0.05);
+  if (dom.lvPushSub) dom.lvPushSub.textContent = cd > 0.05 ? `${cd.toFixed(1)}s` : 'SIAP';
+}
+
+function syncLvTouchVisuals() {
+  dom.btnLvLeft?.classList.toggle('is-pressed', lvTouchState.left);
+  dom.btnLvRight?.classList.toggle('is-pressed', lvTouchState.right);
+  dom.btnLvPush?.classList.toggle('is-pressed', lvTouchState.push);
+  dom.btnLvJump?.classList.toggle('is-pressed', lvTouchState.jump);
+}
+
+function flushLvInput(force = false) {
+  if (ctrl.layout !== 'lava' && !force) return;
+  const changed =
+    lvTouchState.left !== lvSentState.left ||
+    lvTouchState.right !== lvSentState.right ||
+    lvTouchState.push !== lvSentState.push ||
+    lvTouchState.jump !== lvSentState.jump;
+  if (!changed && !force) return;
+
+  if (!lvSentState.jump && lvTouchState.jump) triggerHaptic(16);
+  if (!lvSentState.push && lvTouchState.push) triggerHaptic(14);
+
+  Object.assign(lvSentState, lvTouchState);
+  sendRealtimeInput(
+    { t: 'input', layout: 'lava', input: { ...lvTouchState } },
+    { discrete: true }
+  );
+}
+
+function resetLvInputs() {
+  lvMousePointers.clear();
+  const hadAny = lvTouchState.left || lvTouchState.right || lvTouchState.push || lvTouchState.jump;
+  lvTouchState.left = false;
+  lvTouchState.right = false;
+  lvTouchState.push = false;
+  lvTouchState.jump = false;
+  syncLvTouchVisuals();
+  if (hadAny) flushLvInput(true);
+}
+
+function evaluateLvTouches(touchList) {
+  const next = { left: false, right: false, push: false, jump: false };
+  const dpadRect = dom.lvDpadZone?.getBoundingClientRect();
+  const pushRect = dom.btnLvPush?.getBoundingClientRect();
+  const jumpRect = dom.btnLvJump?.getBoundingClientRect();
+
+  for (let i = 0; i < touchList.length; i += 1) {
+    const { clientX: x, clientY: y } = touchList[i];
+    if (dpadRect && pointInRect(x, y, dpadRect)) {
+      if (x < dpadRect.left + dpadRect.width * 0.5) next.left = true;
+      else next.right = true;
+    }
+    if (pushRect && pointInRect(x, y, pushRect)) next.push = true;
+    if (jumpRect && pointInRect(x, y, jumpRect)) next.jump = true;
+  }
+  Object.assign(lvTouchState, next);
+  syncLvTouchVisuals();
+}
+
+function recomputeLvMousePointers() {
+  lvTouchState.left = false;
+  lvTouchState.right = false;
+  lvTouchState.push = false;
+  lvTouchState.jump = false;
+  for (const key of lvMousePointers.values()) {
+    if (key in lvTouchState) lvTouchState[key] = true;
+  }
+  syncLvTouchVisuals();
+  flushLvInput(true);
+}
+
+if (dom.lvPadSurface) {
+  dom.lvPadSurface.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    requestWakeLock();
+    evaluateLvTouches(e.touches);
+    flushLvInput(true);
+  }, { passive: false });
+
+  dom.lvPadSurface.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    evaluateLvTouches(e.touches);
+    flushLvInput(false);
+  }, { passive: false });
+
+  const onLvTouchEnd = (e) => {
+    e.preventDefault();
+    evaluateLvTouches(e.touches);
+    flushLvInput(true);
+  };
+  dom.lvPadSurface.addEventListener('touchend', onLvTouchEnd, { passive: false });
+  dom.lvPadSurface.addEventListener('touchcancel', onLvTouchEnd, { passive: false });
+
+  dom.lvPadSurface.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') return;
+    e.preventDefault();
+    requestWakeLock();
+    const dpadRect = dom.lvDpadZone?.getBoundingClientRect();
+    if (dpadRect && pointInRect(e.clientX, e.clientY, dpadRect)) {
+      lvMousePointers.set(e.pointerId, e.clientX < dpadRect.left + dpadRect.width * 0.5 ? 'left' : 'right');
+    } else if (e.target.closest('#btn-lv-push')) {
+      lvMousePointers.set(e.pointerId, 'push');
+    } else if (e.target.closest('#btn-lv-jump')) {
+      lvMousePointers.set(e.pointerId, 'jump');
+    }
+    recomputeLvMousePointers();
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return;
+    const prev = lvMousePointers.get(e.pointerId);
+    if (prev !== 'left' && prev !== 'right') return;
+    const dpadRect = dom.lvDpadZone?.getBoundingClientRect();
+    if (!dpadRect || !pointInRect(e.clientX, e.clientY, dpadRect)) return;
+    const nextDir = e.clientX < dpadRect.left + dpadRect.width * 0.5 ? 'left' : 'right';
+    if (nextDir !== prev) {
+      lvMousePointers.set(e.pointerId, nextDir);
+      recomputeLvMousePointers();
+    }
+  });
+
+  const onLvMouseUp = (e) => {
+    if (e.pointerType === 'touch') return;
+    if (lvMousePointers.delete(e.pointerId)) {
+      recomputeLvMousePointers();
+    }
+  };
+  window.addEventListener('pointerup', onLvMouseUp);
+  window.addEventListener('pointercancel', onLvMouseUp);
+}
+
+dom.btnLvPause?.addEventListener('click', () => {
+  triggerHaptic(16);
+  releaseAllInputs();
+  sendWs({ t: 'pause_toggle' });
 });
 
 dom.btnCtrlPairSwap?.addEventListener('click', () => {

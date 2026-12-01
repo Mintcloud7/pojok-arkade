@@ -29,6 +29,7 @@ const MAX_PLAYERS = 4;
 const MAX_ROOMS = 200;
 const HEARTBEAT_MS = 4000;
 const CHAINED_RECONNECT_GRACE_MS = 30000;
+const LAVA_RECONNECT_GRACE_MS = 60000;
 const VERCEL_RECONNECT_GRACE_MS = 8000;
 const ROOM_EMPTY_TTL_MS = 30000;
 const ROOM_ORPHAN_TTL_MS = 300000;
@@ -60,6 +61,7 @@ const DRIFT_TRACKS = [
 
 const { BARA_TIRTA_LEVELS, BARA_CHAPTERS } = require('./public/js/games/levels.js');
 const { DAPUR_MAPS } = require('./public/js/games/dapur-config.js');
+const { LAVA_MAP_OPTIONS } = require('./public/js/games/lava-config.js');
 const BARA_LEVELS = BARA_TIRTA_LEVELS.map((lvl) => ({
   id: lvl.id,
   chapter: lvl.chapter,
@@ -143,6 +145,20 @@ const GAME_CATALOG = [
     })),
     controlsSummary: 'Joystick kiri untuk bergerak, AMBIL / TARUH untuk mengambil atau merakit, tahan AKSI untuk memotong dan mencuci.',
     rulesSummary: '2-4 pemain berbagi satu dapur selama 3 menit. Sajikan Salad, Sup, dan Burger tepat waktu, cuci piring kotor, dan cegah masakan gosong.'
+  },
+  {
+    id: 'lantai-lava',
+    name: 'LANTAI LAVA',
+    tagline: 'Lompat antar perabot ruangan sambil menghindari lantai lava yang terus naik.',
+    minPlayers: 2,
+    maxPlayers: 4,
+    accent: '#D9381E',
+    controllerLayout: 'lava',
+    available: true,
+    unavailableReason: '',
+    maps: LAVA_MAP_OPTIONS,
+    controlsSummary: 'KIRI/KANAN bergerak, LOMPAT melompat (tahan untuk lebih tinggi, tanpa lompat ganda), DORONG mendorong pemain di depan.',
+    rulesSummary: '5 ronde bertahan hidup! Perabot bisa bergetar lalu runtuh, lava perlahan naik, dan item acak muncul (Perisai, Lompat Super, Beku Lava).'
   }
 ];
 
@@ -733,6 +749,10 @@ function applySelectGame(room, gameId) {
     session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
     session.gameConfig = { mapId: DAPUR_MAPS[0].id };
     session.scene = 'pregame';
+  } else if (game.id === 'lantai-lava') {
+    session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
+    session.gameConfig = { mapId: LAVA_MAP_OPTIONS[0].id };
+    session.scene = 'pregame';
   } else {
     session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
     const botCount = getDefaultBotCount(game.id, session.activePlayerIds.length);
@@ -886,9 +906,12 @@ function handleHostAction(room, msg, fromDisplay) {
         changed = true;
       }
     }
-    if (typeof msg.mapId === 'string' && DAPUR_MAPS.some((m) => m.id === msg.mapId)) {
-      session.gameConfig.mapId = msg.mapId;
-      changed = true;
+    if (typeof msg.mapId === 'string') {
+      const selGame = findGameDef(session.selectedGameId);
+      if (Array.isArray(selGame?.maps) && selGame.maps.some((m) => m.id === msg.mapId)) {
+        session.gameConfig.mapId = msg.mapId;
+        changed = true;
+      }
     }
     if (msg.botCount !== undefined && gameSupportsBots(session.selectedGameId)) {
       const desired = Number(msg.botCount);
@@ -954,6 +977,13 @@ function handleHostAction(room, msg, fromDisplay) {
         }
         launchActiveGame(room);
         return;
+      } else if (game.id === 'lantai-lava') {
+        session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
+        if (!LAVA_MAP_OPTIONS.some((m) => m.id === session.gameConfig?.mapId)) {
+          session.gameConfig = { mapId: LAVA_MAP_OPTIONS[0].id };
+        }
+        launchActiveGame(room);
+        return;
       } else {
         session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
         session.gameConfig.botCount = clampBotCount(
@@ -969,7 +999,10 @@ function handleHostAction(room, msg, fromDisplay) {
   }
 
   if (action === 'change_map') {
-    if (session.scene === 'result' && session.selectedGameId === 'dapur-kilat') {
+    if (
+      session.scene === 'result' &&
+      (session.selectedGameId === 'dapur-kilat' || session.selectedGameId === 'lantai-lava')
+    ) {
       purgeOfflineReservedSlots(room);
       for (const s of room.slots) {
         if (s) s.ready = false;
@@ -977,7 +1010,7 @@ function handleHostAction(room, msg, fromDisplay) {
       session.pausedByDisconnect = [];
       session.pausedByPlayer = null;
       const connected = getConnectedPlayers(room);
-      const game = findGameDef('dapur-kilat');
+      const game = findGameDef(session.selectedGameId);
       if (!game || connected.length < game.minPlayers) {
         session.scene = 'menu';
         session.selectedGameId = null;
@@ -1191,7 +1224,9 @@ function handleControllerDisconnect(ws) {
   ws.roomCode = null;
 
   const isGraceSlotActive =
-    (session.selectedGameId === 'rantai-bersama' || session.selectedGameId === 'dapur-kilat') &&
+    (session.selectedGameId === 'rantai-bersama' ||
+      session.selectedGameId === 'dapur-kilat' ||
+      session.selectedGameId === 'lantai-lava') &&
     (session.scene === 'playing' || session.scene === 'paused') &&
     session.activePlayerIds.includes(slotObj.id);
 
@@ -1216,12 +1251,13 @@ function handleControllerDisconnect(ws) {
 
     ensureHost(room);
     clearSlotReconnectTimer(slotObj);
-    slotObj.reconnectDeadline = Date.now() + CHAINED_RECONNECT_GRACE_MS;
+    const graceMs = session.selectedGameId === 'lantai-lava' ? LAVA_RECONNECT_GRACE_MS : CHAINED_RECONNECT_GRACE_MS;
+    slotObj.reconnectDeadline = Date.now() + graceMs;
     slotObj.reconnectTimer = setTimeout(() => {
       if (room.slots[idx] === slotObj && !slotObj.connected) {
         removePlayerAtSlot(room, idx);
       }
-    }, CHAINED_RECONNECT_GRACE_MS);
+    }, graceMs);
 
     broadcastSessionState(room, session.scene);
     return;
@@ -1386,7 +1422,9 @@ wss.on('connection', (ws, req) => {
 
       const cleanJoinName = sanitizeName(msg.name, 0);
       const canReclaimByName =
-        (session.selectedGameId === 'rantai-bersama' || session.selectedGameId === 'dapur-kilat') &&
+        (session.selectedGameId === 'rantai-bersama' ||
+          session.selectedGameId === 'dapur-kilat' ||
+          session.selectedGameId === 'lantai-lava') &&
         (session.scene === 'playing' || session.scene === 'paused');
       const existing = room.slots.find((s) => s && s.id === playerId) ||
         (canReclaimByName && cleanJoinName
