@@ -25,11 +25,13 @@ const { WebSocketServer, WebSocket } = require('ws');
 const BASE_PORT = Number(process.env.PORT) || 3000;
 let activePort = BASE_PORT;
 const IS_VERCEL = Boolean(process.env.VERCEL);
+const SERVER_BOOT_ID = Date.now().toString(36);
 const MAX_PLAYERS = 4;
 const MAX_ROOMS = 200;
 const HEARTBEAT_MS = 4000;
 const CHAINED_RECONNECT_GRACE_MS = 30000;
 const LAVA_RECONNECT_GRACE_MS = 60000;
+const MAZE_RECONNECT_GRACE_MS = 60000;
 const VERCEL_RECONNECT_GRACE_MS = 8000;
 const ROOM_EMPTY_TTL_MS = 30000;
 const ROOM_ORPHAN_TTL_MS = 300000;
@@ -62,6 +64,7 @@ const DRIFT_TRACKS = [
 const { BARA_TIRTA_LEVELS, BARA_CHAPTERS } = require('./public/js/games/levels.js');
 const { DAPUR_MAPS } = require('./public/js/games/dapur-config.js');
 const { LAVA_MAP_OPTIONS } = require('./public/js/games/lava-config.js');
+const { LABIRIN_MAP_OPTIONS } = require('./public/js/games/labirin-config.js');
 const BARA_LEVELS = BARA_TIRTA_LEVELS.map((lvl) => ({
   id: lvl.id,
   chapter: lvl.chapter,
@@ -160,6 +163,20 @@ const GAME_CATALOG = [
     maps: LAVA_MAP_OPTIONS,
     controlsSummary: 'KIRI/KANAN bergerak, LOMPAT melompat (tahan untuk lebih tinggi, tanpa lompat ganda), DORONG mendorong pemain di depan.',
     rulesSummary: '5 ronde bertahan hidup! Perabot bisa bergetar lalu runtuh, lava perlahan naik, dan item acak muncul (Perisai, Lompat Super, Beku Lava).'
+  },
+  {
+    id: 'kejar-labirin',
+    name: 'KEJAR LABIRIN',
+    tagline: 'Kucing-kucingan di labirin top-down! Pelarian pakai Sprint stamina, pengejar tangkap untuk tukar peran.',
+    minPlayers: 2,
+    maxPlayers: 4,
+    accent: '#0E7490',
+    controllerLayout: 'maze',
+    available: true,
+    unavailableReason: '',
+    maps: LABIRIN_MAP_OPTIONS,
+    controlsSummary: 'Joystick kiri untuk bergerak di lorong labirin, tahan SPRINT untuk lari cepat memakai stamina.',
+    rulesSummary: '3 ronde (90 dtk/ronde), 3 labirin termasuk pintu satu arah & jalan buntu. Pengejar lama membeku 3 detik saat menangkap. Skor = total detik bukan pengejar.'
   }
 ];
 
@@ -285,6 +302,7 @@ function getServerInfo(req = null, roomCode = null) {
     : null;
 
   return {
+    bootId: SERVER_BOOT_ID,
     port: activePort,
     ip: primaryIp,
     ips,
@@ -754,6 +772,10 @@ function applySelectGame(room, gameId) {
     session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
     session.gameConfig = { mapId: LAVA_MAP_OPTIONS[0].id };
     session.scene = 'pregame';
+  } else if (game.id === 'kejar-labirin') {
+    session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
+    session.gameConfig = { mapId: LABIRIN_MAP_OPTIONS[0].id };
+    session.scene = 'pregame';
   } else {
     session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
     const botCount = getDefaultBotCount(game.id, session.activePlayerIds.length);
@@ -985,6 +1007,13 @@ function handleHostAction(room, msg, fromDisplay) {
         }
         launchActiveGame(room);
         return;
+      } else if (game.id === 'kejar-labirin') {
+        session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
+        if (!LABIRIN_MAP_OPTIONS.some((m) => m.id === session.gameConfig?.mapId)) {
+          session.gameConfig = { mapId: LABIRIN_MAP_OPTIONS[0].id };
+        }
+        launchActiveGame(room);
+        return;
       } else {
         session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
         session.gameConfig.botCount = clampBotCount(
@@ -1002,7 +1031,9 @@ function handleHostAction(room, msg, fromDisplay) {
   if (action === 'change_map') {
     if (
       session.scene === 'result' &&
-      (session.selectedGameId === 'dapur-kilat' || session.selectedGameId === 'lantai-lava')
+      (session.selectedGameId === 'dapur-kilat' ||
+        session.selectedGameId === 'lantai-lava' ||
+        session.selectedGameId === 'kejar-labirin')
     ) {
       purgeOfflineReservedSlots(room);
       for (const s of room.slots) {
@@ -1258,7 +1289,8 @@ function handleControllerDisconnect(ws) {
   const isGraceSlotActive =
     (session.selectedGameId === 'rantai-bersama' ||
       session.selectedGameId === 'dapur-kilat' ||
-      session.selectedGameId === 'lantai-lava') &&
+      session.selectedGameId === 'lantai-lava' ||
+      session.selectedGameId === 'kejar-labirin') &&
     (session.scene === 'playing' || session.scene === 'paused') &&
     session.activePlayerIds.includes(slotObj.id);
 
@@ -1283,7 +1315,11 @@ function handleControllerDisconnect(ws) {
 
     ensureHost(room);
     clearSlotReconnectTimer(slotObj);
-    const graceMs = session.selectedGameId === 'lantai-lava' ? LAVA_RECONNECT_GRACE_MS : CHAINED_RECONNECT_GRACE_MS;
+    const graceMs = session.selectedGameId === 'lantai-lava'
+      ? LAVA_RECONNECT_GRACE_MS
+      : session.selectedGameId === 'kejar-labirin'
+        ? MAZE_RECONNECT_GRACE_MS
+        : CHAINED_RECONNECT_GRACE_MS;
     slotObj.reconnectDeadline = Date.now() + graceMs;
     slotObj.reconnectTimer = setTimeout(() => {
       if (room.slots[idx] === slotObj && !slotObj.connected) {
@@ -1456,7 +1492,8 @@ wss.on('connection', (ws, req) => {
       const canReclaimByName =
         (session.selectedGameId === 'rantai-bersama' ||
           session.selectedGameId === 'dapur-kilat' ||
-          session.selectedGameId === 'lantai-lava') &&
+          session.selectedGameId === 'lantai-lava' ||
+          session.selectedGameId === 'kejar-labirin') &&
         (session.scene === 'playing' || session.scene === 'paused');
       const existing = room.slots.find((s) => s && s.id === playerId) ||
         (canReclaimByName && cleanJoinName
@@ -1776,10 +1813,11 @@ wss.on('connection', (ws, req) => {
           const prevRec = session.sessionRecords[game.id];
           if (topRow && typeof topRow.matchScore === 'number') {
             if (!prevRec || topRow.matchScore > prevRec.bestScore) {
+              const unit = game.id === 'kejar-labirin' ? 'dtk' : 'pts';
               session.sessionRecords[game.id] = {
                 bestScore: topRow.matchScore,
                 holderName: topRow.name,
-                label: `${topRow.matchScore} pts (${topRow.name})`
+                label: `${topRow.matchScore} ${unit} (${topRow.name})`
               };
             }
           } else if (topRow && typeof topRow.bestTimeSec === 'number' && Number.isFinite(topRow.bestTimeSec) && topRow.bestTimeSec > 0) {

@@ -507,6 +507,46 @@
       </div>
     </section>
 
+    <!-- Layout 5E: Kontroler KEJAR LABIRIN -->
+    <section id="view-maze" class="ctrl-view ctrl-pad mz-layout" aria-label="Kontroler Kejar Labirin" hidden>
+      <div class="arena-telemetry mz-telemetry">
+        <span id="mz-role-pill" class="buff-pill mz-role-pill">KABUR</span>
+        <span id="mz-round-stat" class="hud-stat">R1/3 | 01:30 | 0.0 dtk</span>
+        <span id="mz-item-pill" class="buff-pill mz-item-pill">BELUM ADA ITEM</span>
+      </div>
+
+      <div id="mz-pad-surface" class="pad-surface mz-pad-surface" role="group" aria-label="Kontrol Kejar Labirin">
+        <div id="mz-spectator-banner" class="lv-spectator-banner" role="status" aria-live="polite" hidden>
+          <div class="respawn-card">
+            <span class="respawn-kicker">KELUAR RONDE INI</span>
+            <strong class="lv-spec-title">Menunggu Ronde Berikutnya</strong>
+            <span class="muted-text">Karaktermu akan kembali ikut bermain saat ronde berikutnya dimulai.</span>
+          </div>
+        </div>
+
+        <div id="mz-joy-zone" class="joystick-zone" aria-label="Joystick arah gerak labirin">
+          <div id="mz-joy-base" class="joystick-base">
+            <span class="joy-tick joy-n" aria-hidden="true"></span>
+            <span class="joy-tick joy-s" aria-hidden="true"></span>
+            <span class="joy-tick joy-w" aria-hidden="true"></span>
+            <span class="joy-tick joy-e" aria-hidden="true"></span>
+            <div id="mz-joy-knob" class="joystick-knob"></div>
+          </div>
+          <span class="zone-hint">ARAH GERAK</span>
+        </div>
+
+        <div class="mz-action-zone" role="group" aria-label="Tombol sprint lari cepat">
+          <button type="button" id="btn-mz-sprint" class="mz-sprint-btn" aria-label="Tahan untuk lari cepat Sprint">
+            <span id="mz-sprint-title" class="mz-sprint-title">SPRINT</span>
+            <span id="mz-sprint-sub" class="mz-sprint-sub">STAMINA 100%</span>
+            <span class="mz-stamina-track" aria-hidden="true">
+              <span id="mz-stamina-fill" class="mz-stamina-fill"></span>
+            </span>
+          </button>
+        </div>
+      </div>
+    </section>
+
     <!-- Layout 6: PENYEMANGAT (Penonton Bara & Tirta saat >2 pemain) -->
     <section id="view-cheer" class="ctrl-view" aria-labelledby="cheer-title" hidden>
       <div class="card-panel cheer-panel">

@@ -11,7 +11,8 @@ const GAME_LOADERS = {
   'bara-tirta': () => import('./games/bara-tirta.js'),
   'rantai-bersama': () => import('./games/rantai-bersama.js'),
   'dapur-kilat': () => import('./games/dapur-kilat.js'),
-  'lantai-lava': () => import('./games/lantai-lava.js')
+  'lantai-lava': () => import('./games/lantai-lava.js'),
+  'kejar-labirin': () => import('./games/kejar-labirin.js')
 };
 
 const dom = {
@@ -57,6 +58,10 @@ const dom = {
   menuHowtoControls: document.getElementById('menu-howto-controls'),
   menuHowtoRules: document.getElementById('menu-howto-rules'),
   menuGrid: document.getElementById('menu-grid'),
+  btnMenuPrev: document.getElementById('btn-menu-prev'),
+  btnMenuNext: document.getElementById('btn-menu-next'),
+  menuCarouselDots: document.getElementById('menu-carousel-dots'),
+  menuCarouselCounter: document.getElementById('menu-carousel-counter'),
 
   pregameArt: document.getElementById('pregame-art'),
   pregameTitle: document.getElementById('pregame-title'),
@@ -158,6 +163,7 @@ const rtcHub = new HubRtcManager({
 });
 
 let serverInfo = null;
+let knownServerBootId = null;
 let currentSession = null;
 let prevHighlightIndex = 0;
 let prevConnectedIds = new Set();
@@ -185,7 +191,7 @@ const sceneManager = new SceneManager({
   onIdleIndex: (idx) => {
     idleHighlightIdx = idx;
     if (currentSession && currentSession.scene === 'menu') {
-      ui.renderMenuCards(currentSession, handleMenuCardClick, idleHighlightIdx);
+      ui.renderMenuCards(currentSession, handleMenuCardClick, idleHighlightIdx, handleMenuDotSelect);
     }
   }
 });
@@ -243,6 +249,13 @@ function getActiveControllerUrl() {
 
 function applyServerInfo(info) {
   if (!info || !info.roomCode) return;
+  if (info.bootId) {
+    if (knownServerBootId && info.bootId !== knownServerBootId && !activeGame) {
+      window.location.reload();
+      return;
+    }
+    knownServerBootId = info.bootId;
+  }
   serverInfo = info;
 
   dom.roomChip.textContent = `KODE: ${info.roomCode}`;
@@ -414,7 +427,28 @@ async function mountAndStartGame({ gameId, players, config }) {
   gameRafId = requestAnimationFrame(loop);
 }
 
+let lastMenuDragEndAt = 0;
+
+function handleMenuDotSelect(idx) {
+  audio.unlock();
+  sceneManager.markActivity();
+  audio.playTick();
+  net.send({ t: 'host_action', action: 'highlight_game', index: idx });
+}
+
+function stepMenuHighlight(delta) {
+  if (!currentSession || currentSession.scene !== 'menu' || !Array.isArray(currentSession.catalog)) return;
+  const total = currentSession.catalog.length;
+  if (total === 0) return;
+  audio.unlock();
+  sceneManager.markActivity();
+  audio.playTick();
+  const nextIdx = (currentSession.highlightedGameIndex + delta + total) % total;
+  net.send({ t: 'host_action', action: 'highlight_game', index: nextIdx });
+}
+
 function handleMenuCardClick(idx, game, playable) {
+  if (Date.now() - lastMenuDragEndAt < 180) return;
   audio.unlock();
   sceneManager.markActivity();
   if (currentSession && currentSession.highlightedGameIndex !== idx) {
@@ -553,7 +587,7 @@ function handleSessionState(s) {
         ? 'Maksimal 4 pemain sudah terhubung.'
         : 'Pindai QR dari HP lain untuk ikut bermain.';
     }
-    ui.renderMenuCards(s, handleMenuCardClick, idleHighlightIdx);
+    ui.renderMenuCards(s, handleMenuCardClick, idleHighlightIdx, handleMenuDotSelect);
   } else if (s.scene === 'pick_pair') {
     ui.renderPickPair(s, {
       onTogglePlayer: (playerId) => net.send({ t: 'host_action', action: 'toggle_pair_player', playerId }),
@@ -701,6 +735,56 @@ dom.btnOpenQr.addEventListener('click', () => {
 dom.btnCloseQr.addEventListener('click', () => {
   dom.modalQr.hidden = true;
 });
+
+dom.btnMenuPrev?.addEventListener('click', () => stepMenuHighlight(-1));
+dom.btnMenuNext?.addEventListener('click', () => stepMenuHighlight(1));
+
+if (dom.menuGrid) {
+  dom.menuGrid.addEventListener('wheel', (e) => {
+    if (dom.menuGrid.scrollWidth <= dom.menuGrid.clientWidth) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      e.preventDefault();
+      dom.menuGrid.scrollLeft += e.deltaY;
+    }
+  }, { passive: false });
+
+  let dragActive = false;
+  let dragStartX = 0;
+  let dragStartScroll = 0;
+  let dragMoved = false;
+
+  dom.menuGrid.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.pointerType !== 'mouse') return;
+    dragActive = true;
+    dragStartX = e.clientX;
+    dragStartScroll = dom.menuGrid.scrollLeft;
+    dragMoved = false;
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (!dragActive) return;
+    const dx = e.clientX - dragStartX;
+    if (Math.abs(dx) > 8) {
+      dragMoved = true;
+      dom.menuGrid.classList.add('is-dragging');
+    }
+    if (dragMoved) {
+      dom.menuGrid.scrollLeft = dragStartScroll - dx;
+    }
+  });
+
+  const endMenuDrag = () => {
+    if (!dragActive) return;
+    dragActive = false;
+    dom.menuGrid.classList.remove('is-dragging');
+    if (dragMoved) {
+      lastMenuDragEndAt = Date.now();
+    }
+    dragMoved = false;
+  };
+  window.addEventListener('pointerup', endMenuDrag);
+  window.addEventListener('pointercancel', endMenuDrag);
+}
 
 window.addEventListener('keydown', (e) => {
   audio.unlock();

@@ -136,7 +136,23 @@
             </section>
           </div>
         </div>
-        <div id="menu-grid" class="menu-grid" role="list"></div>
+        <div class="menu-carousel-shell" role="region" aria-label="Daftar game yang dapat digeser">
+          <button type="button" id="btn-menu-prev" class="menu-nav-btn menu-nav-prev" aria-label="Geser ke game sebelumnya">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M15 5L8 12L15 19" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <div id="menu-grid" class="menu-carousel-track" role="list" tabindex="0" aria-label="Daftar kartu game"></div>
+          <button type="button" id="btn-menu-next" class="menu-nav-btn menu-nav-next" aria-label="Geser ke game berikutnya">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M9 5L16 12L9 19" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+        <div class="menu-carousel-footer">
+          <div id="menu-carousel-dots" class="menu-carousel-dots" role="tablist" aria-label="Pilih posisi kartu game"></div>
+          <span id="menu-carousel-counter" class="menu-carousel-counter">1 / 7</span>
+        </div>
       </div>
     </section>
 

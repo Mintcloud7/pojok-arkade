@@ -258,6 +258,19 @@ const dom = {
   btnLvPush: document.getElementById('btn-lv-push'),
   lvPushSub: document.getElementById('lv-push-sub'),
   btnLvJump: document.getElementById('btn-lv-jump'),
+  viewMaze: document.getElementById('view-maze'),
+  mzRolePill: document.getElementById('mz-role-pill'),
+  mzRoundStat: document.getElementById('mz-round-stat'),
+  mzItemPill: document.getElementById('mz-item-pill'),
+  mzPadSurface: document.getElementById('mz-pad-surface'),
+  mzSpectatorBanner: document.getElementById('mz-spectator-banner'),
+  mzJoyZone: document.getElementById('mz-joy-zone'),
+  mzJoyBase: document.getElementById('mz-joy-base'),
+  mzJoyKnob: document.getElementById('mz-joy-knob'),
+  btnMzSprint: document.getElementById('btn-mz-sprint'),
+  mzSprintTitle: document.getElementById('mz-sprint-title'),
+  mzSprintSub: document.getElementById('mz-sprint-sub'),
+  mzStaminaFill: document.getElementById('mz-stamina-fill'),
   viewCheer: document.getElementById('view-cheer'),
   cheerSub: document.getElementById('cheer-sub'),
   cheerGrid: document.getElementById('cheer-grid'),
@@ -359,6 +372,7 @@ function handleGameState(state) {
   else if (ctrl.layout === 'chained') renderChainedHud();
   else if (ctrl.layout === 'kitchen') renderKitchenHud();
   else if (ctrl.layout === 'lava') renderLavaHud();
+  else if (ctrl.layout === 'maze') renderMazeHud();
 }
 
 const rtcPeer = new ControllerRtcPeer({
@@ -494,6 +508,7 @@ function renderActiveView() {
   if (dom.viewChained) dom.viewChained.hidden = true;
   if (dom.viewKitchen) dom.viewKitchen.hidden = true;
   if (dom.viewLava) dom.viewLava.hidden = true;
+  if (dom.viewMaze) dom.viewMaze.hidden = true;
   dom.viewCheer.hidden = true;
   dom.viewWait.hidden = true;
   dom.btnPadPause.hidden = true;
@@ -522,7 +537,8 @@ function renderActiveView() {
     ctrl.layout === 'platformer' ||
     ctrl.layout === 'chained' ||
     ctrl.layout === 'kitchen' ||
-    ctrl.layout === 'lava';
+    ctrl.layout === 'lava' ||
+    ctrl.layout === 'maze';
   if (!isGamePad) {
     ctrl.gameState = null;
     dom.body.dataset.btRole = '';
@@ -582,6 +598,12 @@ function renderActiveView() {
     if (dom.viewLava) dom.viewLava.hidden = false;
     dom.btnPadPause.hidden = false;
     renderLavaHud();
+    renderPauseModal();
+  } else if (ctrl.layout === 'maze') {
+    dom.body.dataset.btRole = '';
+    if (dom.viewMaze) dom.viewMaze.hidden = false;
+    dom.btnPadPause.hidden = false;
+    renderMazeHud();
     renderPauseModal();
   } else if (ctrl.layout === 'penyemangat') {
     dom.viewCheer.hidden = false;
@@ -787,10 +809,19 @@ function renderSiapView() {
   }
 
   const maps = Array.isArray(game.maps) ? game.maps : [];
-  if ((game.id === 'dapur-kilat' || game.id === 'lantai-lava') && maps.length > 0 && dom.siapMapBox && dom.siapMapGrid) {
+  if (
+    (game.id === 'dapur-kilat' || game.id === 'lantai-lava' || game.id === 'kejar-labirin') &&
+    maps.length > 0 &&
+    dom.siapMapBox &&
+    dom.siapMapGrid
+  ) {
     if (dom.siapMapLabel) {
       dom.siapMapLabel.textContent =
-        game.id === 'lantai-lava' ? 'Pilih Peta Ruangan (Kapten)' : 'Pilih Level & Dapur (Kapten)';
+        game.id === 'lantai-lava'
+          ? 'Pilih Peta Ruangan (Kapten)'
+          : game.id === 'kejar-labirin'
+            ? 'Pilih Labirin (Kapten)'
+            : 'Pilih Level & Dapur (Kapten)';
     }
     const selectedMapId = s.gameConfig?.mapId || maps[0].id;
     const selectedMapObj = maps.find((m) => m.id === selectedMapId) || maps[0];
@@ -1114,7 +1145,8 @@ function renderWaitView() {
     dom.waitPoints.hidden = false;
 
     const isKitchen = res.gameId === 'dapur-kilat';
-    const hasMapChoice = isKitchen || res.gameId === 'lantai-lava';
+    const isMaze = res.gameId === 'kejar-labirin';
+    const hasMapChoice = isKitchen || res.gameId === 'lantai-lava' || isMaze;
     if (dom.btnResNextLevel) {
       const canNext = Boolean(ctrl.self.isHost && isKitchen && res.summary?.hasNextLevel);
       dom.btnResNextLevel.hidden = !canNext;
@@ -1126,7 +1158,11 @@ function renderWaitView() {
     dom.btnResAgain.hidden = !ctrl.self.isHost;
     if (dom.btnResChangeMap) {
       dom.btnResChangeMap.hidden = !(ctrl.self.isHost && hasMapChoice);
-      dom.btnResChangeMap.textContent = isKitchen ? 'PILIH LEVEL' : 'GANTI PETA';
+      dom.btnResChangeMap.textContent = isKitchen
+        ? 'PILIH LEVEL'
+        : isMaze
+          ? 'GANTI LABIRIN'
+          : 'GANTI PETA';
     }
     dom.btnResMenu.textContent = hasMapChoice ? 'KEMBALI KE HUB' : 'PILIH GAME LAIN';
     dom.btnResMenu.hidden = !ctrl.self.isHost;
@@ -1367,6 +1403,7 @@ function releaseAllInputs() {
   resetChInputs();
   resetKitchenInputs();
   resetLvInputs();
+  resetMazeInputs();
   resetBtRestartButton();
 }
 
@@ -1913,7 +1950,8 @@ window.addEventListener('contextmenu', (e) => {
     ctrl.layout === 'platformer' ||
     ctrl.layout === 'chained' ||
     ctrl.layout === 'kitchen' ||
-    ctrl.layout === 'lava'
+    ctrl.layout === 'lava' ||
+    ctrl.layout === 'maze'
   ) {
     e.preventDefault();
   }
@@ -1928,7 +1966,8 @@ const onPortraitChange = (e) => {
       ctrl.layout === 'platformer' ||
       ctrl.layout === 'chained' ||
       ctrl.layout === 'kitchen' ||
-      ctrl.layout === 'lava')
+      ctrl.layout === 'lava' ||
+      ctrl.layout === 'maze')
   ) {
     releaseAllInputs();
   }
@@ -2855,6 +2894,288 @@ dom.btnLvPause?.addEventListener('click', () => {
   triggerHaptic(16);
   releaseAllInputs();
   sendWs({ t: 'pause_toggle' });
+});
+
+// Kontroler KEJAR LABIRIN (Joystick Virtual + Tombol Sprint)
+const MAZE_ITEM_LABELS = {
+  speed: 'KILAT',
+  shield: 'PERISAI',
+  glue: 'LEM',
+  fog: 'KABUT'
+};
+
+const mzInputState = {
+  x: 0,
+  y: 0,
+  sprint: false,
+  lastSentX: 0,
+  lastSentY: 0,
+  lastSentSprint: false,
+  lastSentTime: 0,
+  pendingTimer: null
+};
+let mzJoyTouchId = null;
+let mzJoyCenterX = 0;
+let mzJoyCenterY = 0;
+let mzJoyMaxRadius = 60;
+let mzMouseJoyActive = false;
+const mzSprintTouchIds = new Set();
+
+function renderMazeHud() {
+  const gs = ctrl.gameState || {};
+  const role = gs.role || 'runner';
+  const isOut = role === 'out';
+  const isChaser = role === 'chaser';
+  const freezeSec = Number(gs.freezeSec) || 0;
+  const isFrozen = freezeSec > 0;
+  const staminaPct = Math.max(0, Math.min(100, Number(gs.staminaPct ?? 100)));
+  const exhausted = Boolean(gs.exhausted);
+
+  if (dom.mzSpectatorBanner) {
+    const wasHidden = dom.mzSpectatorBanner.hidden;
+    dom.mzSpectatorBanner.hidden = !isOut;
+    if (wasHidden && isOut) resetMazeInputs();
+  }
+
+  if (dom.mzRolePill) {
+    dom.mzRolePill.classList.toggle('is-chaser', isChaser);
+    dom.mzRolePill.classList.toggle('is-frozen', !isChaser && isFrozen);
+    dom.mzRolePill.classList.toggle('is-spectator', isOut);
+    if (isOut) dom.mzRolePill.textContent = 'KELUAR RONDE';
+    else if (isChaser) dom.mzRolePill.textContent = isFrozen ? `PENGEJAR (${freezeSec.toFixed(1)}s)` : 'PENGEJAR!';
+    else if (isFrozen) dom.mzRolePill.textContent = `BEKU ${freezeSec.toFixed(1)}s`;
+    else dom.mzRolePill.textContent = 'KABUR';
+  }
+
+  if (dom.mzRoundStat) {
+    const r = Number(gs.roundNum) || 1;
+    const tot = Number(gs.totalRounds) || 3;
+    const secLeft = Math.max(0, Number(gs.timeLeftSec ?? 90));
+    const mm = String(Math.floor(secLeft / 60)).padStart(2, '0');
+    const ss = String(secLeft % 60).padStart(2, '0');
+    const sc = Number(gs.scoreSec || 0).toFixed(1);
+    dom.mzRoundStat.textContent = `R${r}/${tot} | ${mm}:${ss} | ${sc} dtk`;
+  }
+
+  if (dom.mzItemPill) {
+    dom.mzItemPill.classList.toggle('is-fog', Boolean(gs.fogActive && isChaser));
+    if (gs.activeItemType) {
+      const lbl = MAZE_ITEM_LABELS[gs.activeItemType] || 'ITEM';
+      dom.mzItemPill.textContent = gs.activeItemSec > 0 ? `${lbl} ${gs.activeItemSec}s` : lbl;
+    } else if (gs.fogActive && isChaser) {
+      dom.mzItemPill.textContent = 'TERKENA KABUT';
+    } else if (gs.glueSlow) {
+      dom.mzItemPill.textContent = 'TERKENA LEM';
+    } else {
+      dom.mzItemPill.textContent = 'BELUM ADA ITEM';
+    }
+  }
+
+  if (dom.btnMzSprint) {
+    dom.btnMzSprint.classList.toggle('is-chaser', isChaser);
+    dom.btnMzSprint.classList.toggle('is-frozen', isFrozen);
+    dom.btnMzSprint.classList.toggle('is-exhausted', !isChaser && !isFrozen && exhausted);
+  }
+  if (dom.mzSprintTitle) {
+    if (isFrozen) dom.mzSprintTitle.textContent = `BEKU ${freezeSec.toFixed(1)}s`;
+    else if (isChaser) dom.mzSprintTitle.textContent = 'KEJAR!';
+    else dom.mzSprintTitle.textContent = exhausted ? 'PULIH...' : 'SPRINT';
+  }
+  if (dom.mzSprintSub) {
+    if (isFrozen) dom.mzSprintSub.textContent = 'TIDAK BISA BERGERAK SEBENTAR';
+    else if (isChaser) dom.mzSprintSub.textContent = 'LARI BIASA LEBIH CEPAT';
+    else dom.mzSprintSub.textContent = `STAMINA ${staminaPct}%`;
+  }
+  if (dom.mzStaminaFill) {
+    dom.mzStaminaFill.style.width = `${isChaser ? 100 : staminaPct}%`;
+  }
+}
+
+function setMazeJoyVisual(nx, ny) {
+  if (!dom.mzJoyKnob) return;
+  const px = nx * mzJoyMaxRadius * 0.72;
+  const py = ny * mzJoyMaxRadius * 0.72;
+  dom.mzJoyKnob.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
+}
+
+function flushMazeInput(forceImmediate = false) {
+  if ((!ctrl.connected && !rtcPeer.isOpen()) || !ctrl.joined || ctrl.layout !== 'maze') return;
+
+  const qx = quantize(mzInputState.x);
+  const qy = quantize(mzInputState.y);
+  const sprint = mzInputState.sprint;
+
+  const changed =
+    qx !== mzInputState.lastSentX ||
+    qy !== mzInputState.lastSentY ||
+    sprint !== mzInputState.lastSentSprint;
+  if (!changed && !forceImmediate) return;
+
+  const now = performance.now();
+  const elapsed = now - mzInputState.lastSentTime;
+  const discreteEdge =
+    sprint !== mzInputState.lastSentSprint || (qx === 0 && qy === 0);
+
+  if (forceImmediate || discreteEdge || elapsed >= INPUT_MIN_INTERVAL_MS) {
+    if (mzInputState.pendingTimer) {
+      clearTimeout(mzInputState.pendingTimer);
+      mzInputState.pendingTimer = null;
+    }
+    mzInputState.lastSentX = qx;
+    mzInputState.lastSentY = qy;
+    mzInputState.lastSentSprint = sprint;
+    mzInputState.lastSentTime = now;
+
+    sendRealtimeInput(
+      { t: 'input', layout: 'maze', input: { x: qx, y: qy, sprint } },
+      { discrete: discreteEdge }
+    );
+  } else if (!mzInputState.pendingTimer) {
+    mzInputState.pendingTimer = window.setTimeout(() => {
+      mzInputState.pendingTimer = null;
+      flushMazeInput(true);
+    }, INPUT_MIN_INTERVAL_MS - elapsed);
+  }
+}
+
+function resetMazeInputs() {
+  mzJoyTouchId = null;
+  mzMouseJoyActive = false;
+  mzSprintTouchIds.clear();
+  setMazeJoyVisual(0, 0);
+  dom.btnMzSprint?.classList.remove('is-pressed');
+  const hadAny = mzInputState.x !== 0 || mzInputState.y !== 0 || mzInputState.sprint;
+  mzInputState.x = 0;
+  mzInputState.y = 0;
+  mzInputState.sprint = false;
+  if (hadAny) flushMazeInput(true);
+}
+
+function updateMazeJoyPoint(clientX, clientY) {
+  const dx = clientX - mzJoyCenterX;
+  const dy = clientY - mzJoyCenterY;
+  const dist = Math.hypot(dx, dy);
+  let nx = 0;
+  let ny = 0;
+  if (dist > 0) {
+    const norm = Math.min(dist, mzJoyMaxRadius) / mzJoyMaxRadius;
+    if (norm >= JOYSTICK_DEADZONE) {
+      const scaled = (norm - JOYSTICK_DEADZONE) / (1 - JOYSTICK_DEADZONE);
+      nx = (dx / dist) * scaled;
+      ny = (dy / dist) * scaled;
+    }
+  }
+  setMazeJoyVisual(nx, ny);
+  mzInputState.x = nx;
+  mzInputState.y = ny;
+  flushMazeInput(false);
+}
+
+function startMazeJoyAt(clientX, clientY) {
+  if (!dom.mzJoyBase) return;
+  const rect = dom.mzJoyBase.getBoundingClientRect();
+  mzJoyCenterX = rect.left + rect.width * 0.5;
+  mzJoyCenterY = rect.top + rect.height * 0.5;
+  mzJoyMaxRadius = Math.max(40, rect.width * 0.45);
+  updateMazeJoyPoint(clientX, clientY);
+}
+
+function endMazeJoy() {
+  mzJoyTouchId = null;
+  mzMouseJoyActive = false;
+  setMazeJoyVisual(0, 0);
+  mzInputState.x = 0;
+  mzInputState.y = 0;
+  flushMazeInput(true);
+}
+
+if (dom.mzJoyZone) {
+  dom.mzJoyZone.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    requestWakeLock();
+    if (mzJoyTouchId !== null) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    mzJoyTouchId = t.identifier;
+    startMazeJoyAt(t.clientX, t.clientY);
+  }, { passive: false });
+
+  dom.mzJoyZone.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (mzJoyTouchId === null) return;
+    for (const t of e.changedTouches) {
+      if (t.identifier === mzJoyTouchId) {
+        updateMazeJoyPoint(t.clientX, t.clientY);
+        break;
+      }
+    }
+  }, { passive: false });
+
+  const onMzJoyEnd = (e) => {
+    e.preventDefault();
+    if (mzJoyTouchId === null) return;
+    for (const t of e.changedTouches) {
+      if (t.identifier === mzJoyTouchId) {
+        endMazeJoy();
+        break;
+      }
+    }
+  };
+  dom.mzJoyZone.addEventListener('touchend', onMzJoyEnd, { passive: false });
+  dom.mzJoyZone.addEventListener('touchcancel', onMzJoyEnd, { passive: false });
+
+  dom.mzJoyZone.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    requestWakeLock();
+    mzMouseJoyActive = true;
+    startMazeJoyAt(e.clientX, e.clientY);
+  });
+}
+
+if (dom.btnMzSprint) {
+  dom.btnMzSprint.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    requestWakeLock();
+    for (const t of e.changedTouches) mzSprintTouchIds.add(t.identifier);
+    if (!mzInputState.sprint) triggerHaptic(14);
+    dom.btnMzSprint.classList.add('is-pressed');
+    mzInputState.sprint = true;
+    flushMazeInput(true);
+  }, { passive: false });
+
+  const onMzSprintEnd = (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) mzSprintTouchIds.delete(t.identifier);
+    if (mzSprintTouchIds.size === 0) {
+      dom.btnMzSprint.classList.remove('is-pressed');
+      mzInputState.sprint = false;
+      flushMazeInput(true);
+    }
+  };
+  dom.btnMzSprint.addEventListener('touchend', onMzSprintEnd, { passive: false });
+  dom.btnMzSprint.addEventListener('touchcancel', onMzSprintEnd, { passive: false });
+
+  dom.btnMzSprint.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    requestWakeLock();
+    if (!mzInputState.sprint) triggerHaptic(14);
+    dom.btnMzSprint.classList.add('is-pressed');
+    mzInputState.sprint = true;
+    flushMazeInput(true);
+  });
+}
+
+window.addEventListener('mousemove', (e) => {
+  if (mzMouseJoyActive) updateMazeJoyPoint(e.clientX, e.clientY);
+});
+
+window.addEventListener('mouseup', () => {
+  if (mzMouseJoyActive) endMazeJoy();
+  if (mzInputState.sprint && mzSprintTouchIds.size === 0) {
+    dom.btnMzSprint?.classList.remove('is-pressed');
+    mzInputState.sprint = false;
+    flushMazeInput(true);
+  }
 });
 
 dom.btnCtrlPairSwap?.addEventListener('click', () => {

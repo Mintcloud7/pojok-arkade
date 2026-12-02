@@ -16,12 +16,13 @@ Hub game multiplayer lokal untuk dimainkan bersama di satu layar utama (laptop/P
    - Level 5: **Dapur Labirin S** (sekat zig-zag, meja geser lebih cepat, pesanan padat)
    - Level 6: **Dapur Grand Master** (dapur terpisah dengan satu lorong bawah dan dua meja geser cepat)
 6. **LANTAI LAVA** (2-4 pemain, 5 ronde): Platformer bertahan hidup 2D tampilan samping di ruangan penuh perabot (sofa, meja, rak, kursi, tumpukan kotak) di atas lantai lava bergelombang yang perlahan naik. Kontroler landscape menyediakan tombol KIRI, KANAN, LOMPAT (tahan untuk melompat lebih tinggi, mendukung coyote time, tanpa lompat ganda), dan DORONG dengan cooldown untuk mendorong lawan. Sebagian perabot bergerak pelan atau bergetar lalu runtuh ke lava, disertai 3 item acak (Perisai, Lompat Super, dan Beku Lava). Tersedia 3 peta ruangan (**Ruang Tamu**, **Ruang Belajar**, **Gudang Loteng**) atau mode **Acak Tiap Ronde**, efek suara WebAudio yang bisa dimatikan, serta aturan pemain yang HP-nya terputus dianggap tersingkir di ronde berjalan dan bisa ikut lagi pada ronde berikutnya.
+7. **KEJAR LABIRIN** (2-4 pemain, 3 ronde): Game kucing-kucingan 2D top-down dalam satu layar labirin tanpa scroll. Satu pemain berperan sebagai pengejar (penanda merah dengan aura berkedip dan ikon segitiga) yang sedikit lebih cepat saat lari biasa, sementara pelarian memakai joystick virtual dan tombol SPRINT berstamina untuk menghindar. Jika pelarian tertangkap, peran langsung bertukar dan pengejar lama membeku 3 detik di tempat sebelum menjadi pelarian. Tersedia 3 labirin (**Labirin 1: Jalur Putar**, **Labirin 2: Pintu Satu Arah**, **Labirin 3: Lorong Buntu**) atau mode **Acak Tiap Ronde**, 4 item acak (Sepatu Kilat, Perisai, Jebakan Lem, dan Kabut, maks. 1 aktif per pemain), panel skor langsung di sisi layar (total detik tidak menjadi pengejar per ronde 90 detik), efek suara WebAudio yang dapat dimatikan, serta pergantian pengejar acak jika HP pengejar terputus.
 
 ## Fitur Hub dan Koneksi
 
 - **Multi-room bersamaan:** Setiap tab layar utama memperoleh kode ruangan 4 digit unik (hingga 200 ruangan aktif dalam satu instance server), sehingga beberapa kelompok dapat bermain serentak di server yang sama.
 - **WebRTC P2P DataChannel dengan fallback WebSocket:** Input kontroler HP dikirim langsung ke layar laptop melalui WebRTC DataChannel (`pojok-input`, unordered dengan `maxRetransmits: 2`) untuk menekan latensi, dan otomatis beralih ke WebSocket `/ws` jika jalur P2P tidak terbentuk.
-- **Panel cara bermain dinamis:** Menu pemilihan game menampilkan ringkasan kontrol, aturan singkat, serta batas jumlah pemain untuk game yang sedang dipilih.
+- **Panel cara bermain dinamis:** Menu pemilihan game 1 baris yang dapat digeser secara horizontal menampilkan ringkasan kontrol, aturan singkat, serta batas jumlah pemain untuk game yang sedang dipilih.
 - **File konfigurasi terpusat:** Angka gameplay (kecepatan, durasi, level, peta, dan skor) dipisahkan ke file konfigurasi agar mudah di-tuning.
 
 ## Struktur Proyek
@@ -30,7 +31,7 @@ Hub game multiplayer lokal untuk dimainkan bersama di satu layar utama (laptop/P
 - [public/index.html](public/index.html) & [public/js/hub.js](public/js/hub.js): layar utama laptop/PC dan pengelola sesi hub.
 - [public/controller.html](public/controller.html) & [public/js/controller.js](public/js/controller.js): tampilan kontroler browser HP dengan layout dinamis per game.
 - `public/js/core/`: modul inti (`net.js`, `webrtc.js`, `ui.js`, `scenes.js`, `audio.js`, `perf.js`).
-- `public/js/games/`: modul tiap game beserta file konfigurasinya (`dapur-config.js`, `lava-config.js`, `rantai-config.js`, `levels.js`, `tracks.js`).
+- `public/js/games/`: modul tiap game beserta file konfigurasinya (`dapur-config.js`, `lava-config.js`, `labirin-config.js`, `rantai-config.js`, `levels.js`, `tracks.js`).
 - [scripts/copy-vendor.js](scripts/copy-vendor.js): skrip `postinstall` untuk menyalin aset browser Three.js dan Matter.js ke `public/vendor/`.
 
 ## Cara Menjalankan di Laptop (Mode Wi-Fi Lokal)

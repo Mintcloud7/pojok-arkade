@@ -122,17 +122,49 @@ export function getGameSvgIllustration(gameId, _accent) {
         <circle cx="114" cy="28" r="17" stroke="#38BDF8" stroke-width="2" stroke-dasharray="4 3"/>
       </svg>`;
   }
+  if (gameId === 'kejar-labirin') {
+    return `
+      <svg class="game-art" viewBox="0 0 220 120" fill="none" aria-hidden="true">
+        <rect x="4" y="4" width="212" height="112" rx="10" fill="#F3EFE6" stroke="#1C2730" stroke-width="3"/>
+        <rect x="4" y="4" width="212" height="12" fill="#1E293B"/>
+        <rect x="4" y="104" width="212" height="12" fill="#1E293B"/>
+        <rect x="4" y="4" width="14" height="112" fill="#1E293B"/>
+        <rect x="202" y="4" width="14" height="112" fill="#1E293B"/>
+        <rect x="40" y="30" width="52" height="14" rx="2" fill="#1E293B"/>
+        <rect x="128" y="30" width="52" height="14" rx="2" fill="#1E293B"/>
+        <rect x="40" y="76" width="52" height="14" rx="2" fill="#1E293B"/>
+        <rect x="128" y="76" width="52" height="14" rx="2" fill="#1E293B"/>
+        <rect x="102" y="16" width="16" height="28" rx="2" fill="#1E293B"/>
+        <rect x="102" y="48" width="16" height="24" rx="3" fill="#0E7490"/>
+        <path d="M107 55L113 60L107 65" stroke="#FEF08A" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="102" y="76" width="16" height="28" rx="2" fill="#1E293B"/>
+        <circle cx="52" cy="60" r="16" stroke="#FB7185" stroke-width="2.4" stroke-dasharray="4 3"/>
+        <circle cx="52" cy="60" r="10.5" fill="#E11D48" stroke="#1C2730" stroke-width="2.2"/>
+        <polygon points="52,37 57,44 47,44" fill="#E11D48" stroke="#1C2730" stroke-width="1.5"/>
+        <circle cx="172" cy="60" r="10.5" fill="#3AA8FF" stroke="#1C2730" stroke-width="2.2"/>
+        <circle cx="164" cy="24" r="9" fill="#3BD16F" stroke="#1C2730" stroke-width="2.2"/>
+        <circle cx="72" cy="96" r="5.5" fill="#F59E0B" stroke="#1C2730" stroke-width="1.8"/>
+      </svg>`;
+  }
+  if (gameId === 'rantai-bersama') {
+    return `
+      <svg class="game-art" viewBox="0 0 220 120" fill="none" aria-hidden="true">
+        <rect x="4" y="4" width="212" height="112" rx="10" fill="#2A1C1B" stroke="#1C2730" stroke-width="3"/>
+        <rect x="4" y="96" width="212" height="20" fill="#EC521B"/>
+        <rect x="4" y="94" width="212" height="5" fill="#FFBE42"/>
+        <rect x="28" y="66" width="54" height="14" rx="4" fill="#634334" stroke="#191110" stroke-width="2"/>
+        <rect x="136" y="44" width="56" height="14" rx="4" fill="#634334" stroke="#191110" stroke-width="2"/>
+        <path d="M58 54 Q110 74 162 32" stroke="#D8E0E8" stroke-width="4" stroke-dasharray="7 5" stroke-linecap="round"/>
+        <circle cx="58" cy="52" r="13" fill="#FF5A5F" stroke="#191110" stroke-width="2.5"/>
+        <circle cx="162" cy="30" r="13" fill="#3AA8FF" stroke="#191110" stroke-width="2.5"/>
+        <circle cx="110" cy="60" r="12" fill="#FFD03B" stroke="#191110" stroke-width="2.5"/>
+      </svg>`;
+  }
   return `
     <svg class="game-art" viewBox="0 0 220 120" fill="none" aria-hidden="true">
-      <rect x="4" y="4" width="212" height="112" rx="10" fill="#2A1C1B" stroke="#1C2730" stroke-width="3"/>
-      <rect x="4" y="96" width="212" height="20" fill="#EC521B"/>
-      <rect x="4" y="94" width="212" height="5" fill="#FFBE42"/>
-      <rect x="28" y="66" width="54" height="14" rx="4" fill="#634334" stroke="#191110" stroke-width="2"/>
-      <rect x="136" y="44" width="56" height="14" rx="4" fill="#634334" stroke="#191110" stroke-width="2"/>
-      <path d="M58 54 Q110 74 162 32" stroke="#D8E0E8" stroke-width="4" stroke-dasharray="7 5" stroke-linecap="round"/>
-      <circle cx="58" cy="52" r="13" fill="#FF5A5F" stroke="#191110" stroke-width="2.5"/>
-      <circle cx="162" cy="30" r="13" fill="#3AA8FF" stroke="#191110" stroke-width="2.5"/>
-      <circle cx="110" cy="60" r="12" fill="#FFD03B" stroke="#191110" stroke-width="2.5"/>
+      <rect x="4" y="4" width="212" height="112" rx="10" fill="#1E293B" stroke="#1C2730" stroke-width="3"/>
+      <circle cx="78" cy="60" r="18" fill="${escapeHtml(accent || '#F4B41A')}" stroke="#FFF8E8" stroke-width="2.5"/>
+      <polygon points="122,42 154,60 122,78" fill="#FFF8E8"/>
     </svg>`;
 }
 
@@ -143,6 +175,12 @@ export class HubUI {
     this.marqueeLights = [];
     this.activeBaraChapter = 1;
     this.lastSyncedBaraLevelIdx = -1;
+    this.lastMenuCatalogSig = '';
+    this.lastMenuActiveIdx = -1;
+    this.menuCardEls = [];
+    this.menuDotEls = [];
+    this.menuOnSelectGame = null;
+    this.menuOnDotSelect = null;
   }
 
   renderLobbySlots(players, onKick) {
@@ -287,13 +325,32 @@ export class HubUI {
     }
   }
 
-  renderMenuCards(session, onSelectGame, idleIdx = null) {
+  centerMenuCard(idx, smooth = true) {
     const grid = this.dom.menuGrid;
-    grid.innerHTML = '';
+    const card = this.menuCardEls[idx];
+    if (!grid || !card) return;
+    const maxScroll = Math.max(0, grid.scrollWidth - grid.clientWidth);
+    const target = Math.max(0, Math.min(maxScroll, card.offsetLeft - (grid.clientWidth - card.offsetWidth) * 0.5));
+    grid.scrollTo({ left: target, behavior: smooth ? 'smooth' : 'auto' });
+  }
+
+  scrollMenuBy(deltaPx) {
+    const grid = this.dom.menuGrid;
+    if (!grid) return;
+    grid.scrollBy({ left: deltaPx, behavior: 'smooth' });
+  }
+
+  renderMenuCards(session, onSelectGame, idleIdx = null, onDotSelect = null) {
+    const grid = this.dom.menuGrid;
+    if (!grid) return;
 
     const connectedCount = session.players.filter((p) => p && p.connected).length;
-    const activeIdx = idleIdx !== null ? idleIdx : session.highlightedGameIndex;
+    const rawIdx = idleIdx !== null ? idleIdx : session.highlightedGameIndex;
+    const activeIdx = Math.max(0, Math.min(session.catalog.length - 1, Number(rawIdx) || 0));
     const activeGameDef = session.catalog[activeIdx] || session.catalog[0];
+
+    this.menuOnSelectGame = onSelectGame;
+    this.menuOnDotSelect = onDotSelect;
 
     if (activeGameDef && this.dom.menuHowtoCard) {
       this.dom.menuHowtoCard.style.setProperty('--howto-accent', activeGameDef.accent || '#145FA8');
@@ -302,16 +359,65 @@ export class HubUI {
       if (this.dom.menuHowtoRules) this.dom.menuHowtoRules.textContent = activeGameDef.rulesSummary || '';
     }
 
+    const catalogSig = session.catalog.map((g) => g.id).join('|');
+    const firstRender = catalogSig !== this.lastMenuCatalogSig;
+
+    if (firstRender) {
+      this.lastMenuCatalogSig = catalogSig;
+      grid.innerHTML = '';
+      this.menuCardEls = [];
+      this.menuDotEls = [];
+      if (this.dom.menuCarouselDots) this.dom.menuCarouselDots.innerHTML = '';
+
+      session.catalog.forEach((game, idx) => {
+        const reqLabel = game.minPlayers === game.maxPlayers
+          ? `${game.minPlayers} pemain`
+          : `${game.minPlayers}-${game.maxPlayers} pemain`;
+
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'game-card';
+        card.style.setProperty('--card-accent', game.accent);
+        card.setAttribute('role', 'listitem');
+        card.innerHTML = `
+          <div class="card-top">
+            <span class="card-req">${escapeHtml(reqLabel)}</span>
+            <span class="card-rec"></span>
+          </div>
+          <div class="card-art-wrap">${getGameSvgIllustration(game.id, game.accent)}</div>
+          <div class="card-body">
+            <h3 class="card-title">${escapeHtml(game.name)}</h3>
+            <p class="card-desc">${escapeHtml(game.tagline)}</p>
+          </div>
+          <div class="card-foot">
+            <span class="card-status"></span>
+          </div>
+        `;
+        card.addEventListener('click', () => {
+          const meta = card._menuMeta;
+          if (meta) this.menuOnSelectGame?.(meta.idx, meta.game, meta.playable);
+        });
+        grid.appendChild(card);
+        this.menuCardEls.push(card);
+
+        if (this.dom.menuCarouselDots) {
+          const dot = document.createElement('button');
+          dot.type = 'button';
+          dot.className = 'menu-dot';
+          dot.setAttribute('role', 'tab');
+          dot.setAttribute('aria-label', `Pilih ${game.name}`);
+          dot.innerHTML = '<span class="menu-dot-pip" aria-hidden="true"></span>';
+          dot.addEventListener('click', () => this.menuOnDotSelect?.(idx));
+          this.dom.menuCarouselDots.appendChild(dot);
+          this.menuDotEls.push(dot);
+        }
+      });
+    }
+
     session.catalog.forEach((game, idx) => {
       const meetsPlayers = connectedCount >= game.minPlayers;
       const playable = game.available && meetsPlayers;
       const isHighlighted = idx === activeIdx;
-
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = `game-card${isHighlighted ? ' is-highlighted' : ''}${!playable ? ' is-dimmed' : ''}`;
-      card.style.setProperty('--card-accent', game.accent);
-      card.setAttribute('aria-pressed', String(isHighlighted));
 
       let statusNote = '';
       if (!game.available) {
@@ -329,28 +435,35 @@ export class HubUI {
       const rec = session.sessionRecords?.[game.id];
       const recordText = rec ? `Rekor malam ini: ${rec.label}` : 'Belum dimainkan malam ini';
 
-      const reqLabel = game.minPlayers === game.maxPlayers
-        ? `${game.minPlayers} pemain`
-        : `${game.minPlayers}-${game.maxPlayers} pemain`;
+      const card = this.menuCardEls[idx];
+      if (card) {
+        card.className = `game-card${isHighlighted ? ' is-highlighted' : ''}${!playable ? ' is-dimmed' : ''}`;
+        card.setAttribute('aria-pressed', String(isHighlighted));
+        const recEl = card.querySelector('.card-rec');
+        if (recEl) recEl.textContent = recordText;
+        const stEl = card.querySelector('.card-status');
+        if (stEl) {
+          stEl.textContent = statusNote;
+          stEl.classList.toggle('is-ready', playable);
+        }
+        card._menuMeta = { idx, game, playable };
+      }
 
-      card.innerHTML = `
-        <div class="card-top">
-          <span class="card-req">${escapeHtml(reqLabel)}</span>
-          <span class="card-rec">${escapeHtml(recordText)}</span>
-        </div>
-        <div class="card-art-wrap">${getGameSvgIllustration(game.id, game.accent)}</div>
-        <div class="card-body">
-          <h3 class="card-title">${escapeHtml(game.name)}</h3>
-          <p class="card-desc">${escapeHtml(game.tagline)}</p>
-        </div>
-        <div class="card-foot">
-          <span class="card-status${playable ? ' is-ready' : ''}">${escapeHtml(statusNote)}</span>
-        </div>
-      `;
-
-      card.addEventListener('click', () => onSelectGame(idx, game, playable));
-      grid.appendChild(card);
+      const dot = this.menuDotEls[idx];
+      if (dot) {
+        dot.classList.toggle('is-active', isHighlighted);
+        dot.setAttribute('aria-selected', String(isHighlighted));
+      }
     });
+
+    if (this.dom.menuCarouselCounter && session.catalog.length > 0) {
+      this.dom.menuCarouselCounter.textContent = `${activeIdx + 1} / ${session.catalog.length} | Geser kiri atau kanan`;
+    }
+
+    if (firstRender || activeIdx !== this.lastMenuActiveIdx) {
+      this.lastMenuActiveIdx = activeIdx;
+      requestAnimationFrame(() => this.centerMenuCard(activeIdx, !firstRender));
+    }
   }
 
   renderPickPair(session, callbacks = {}) {
@@ -466,16 +579,22 @@ export class HubUI {
       }
     }
 
-    // Pilihan peta ruangan / dapur
+    // Pilihan peta ruangan / dapur / labirin
     const mapWrap = this.dom.pregameMapWrap;
     const mapGrid = this.dom.pregameMapGrid;
     if (mapWrap && mapGrid) {
       const maps = Array.isArray(game.maps) ? game.maps : [];
-      const hasMaps = (game.id === 'dapur-kilat' || game.id === 'lantai-lava') && maps.length > 0;
+      const hasMaps =
+        (game.id === 'dapur-kilat' || game.id === 'lantai-lava' || game.id === 'kejar-labirin') &&
+        maps.length > 0;
       mapWrap.hidden = !hasMaps;
       if (this.dom.pregameMapLabel) {
         this.dom.pregameMapLabel.textContent =
-          game.id === 'lantai-lava' ? 'Pilih Peta Ruangan (Kapten)' : 'Pilih Level & Dapur (Kapten)';
+          game.id === 'lantai-lava'
+            ? 'Pilih Peta Ruangan (Kapten)'
+            : game.id === 'kejar-labirin'
+              ? 'Pilih Labirin (Kapten)'
+              : 'Pilih Level & Dapur (Kapten)';
       }
       if (!mapWrap.hidden) {
         const selectedMapId = session.gameConfig?.mapId || maps[0].id;
@@ -715,7 +834,8 @@ export class HubUI {
 
     const coopBox = this.dom.resultCoopSummary;
     const isKitchen = res.gameId === 'dapur-kilat';
-    const hasMapChoice = isKitchen || res.gameId === 'lantai-lava';
+    const isMaze = res.gameId === 'kejar-labirin';
+    const hasMapChoice = isKitchen || res.gameId === 'lantai-lava' || isMaze;
     if (coopBox) {
       coopBox.hidden = !isKitchen;
       if (isKitchen) {
@@ -784,7 +904,11 @@ export class HubUI {
     this.dom.btnResultAgain.onclick = onPlayAgain;
     if (this.dom.btnResultChangeMap) {
       this.dom.btnResultChangeMap.hidden = !hasMapChoice;
-      this.dom.btnResultChangeMap.textContent = isKitchen ? 'Pilih Level' : 'Ganti Peta';
+      this.dom.btnResultChangeMap.textContent = isKitchen
+        ? 'Pilih Level'
+        : isMaze
+          ? 'Ganti Labirin'
+          : 'Ganti Peta';
       this.dom.btnResultChangeMap.onclick = onChangeMap || null;
     }
     this.dom.btnResultMenu.textContent = hasMapChoice ? 'Kembali ke Hub' : 'Pilih Game Lain';
