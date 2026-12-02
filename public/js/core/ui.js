@@ -475,7 +475,7 @@ export class HubUI {
       mapWrap.hidden = !hasMaps;
       if (this.dom.pregameMapLabel) {
         this.dom.pregameMapLabel.textContent =
-          game.id === 'lantai-lava' ? 'Pilih Peta Ruangan (Kapten)' : 'Pilih Peta Dapur (Kapten)';
+          game.id === 'lantai-lava' ? 'Pilih Peta Ruangan (Kapten)' : 'Pilih Level & Dapur (Kapten)';
       }
       if (!mapWrap.hidden) {
         const selectedMapId = session.gameConfig?.mapId || maps[0].id;
@@ -692,7 +692,7 @@ export class HubUI {
     this.dom.btnPregameBack.onclick = onBackMenu;
   }
 
-  renderResult(session, onPlayAgain, onChooseOther, onChangeMap) {
+  renderResult(session, onPlayAgain, onChooseOther, onChangeMap, onNextLevel) {
     const res = session.lastResult;
     if (!res) return;
 
@@ -720,6 +720,7 @@ export class HubUI {
       coopBox.hidden = !isKitchen;
       if (isKitchen) {
         const stars = Math.max(0, Math.min(3, Number(summary.stars) || 0));
+        const lvlPrefix = summary.level ? `Lv.${summary.level} - ` : '';
         const starIcons = [0, 1, 2].map((idx) => {
           const filled = idx < stars;
           return `<svg class="coop-star-svg" viewBox="0 0 36 36" aria-hidden="true"><polygon points="18,3 22.6,12.5 33,14 25.5,21.2 27.3,31.5 18,26.6 8.7,31.5 10.5,21.2 3,14 13.4,12.5" fill="${filled ? '#F4B41A' : '#CBD5E1'}" stroke="#1C2730" stroke-width="2.4" stroke-linejoin="round"/></svg>`;
@@ -727,7 +728,7 @@ export class HubUI {
         coopBox.innerHTML = `
           <div class="coop-stars-row">
             ${starIcons}
-            <span class="coop-stars-label">${stars} / 3 Bintang (${escapeHtml(summary.mapName || 'Dapur')})</span>
+            <span class="coop-stars-label">${stars} / 3 Bintang (${escapeHtml(lvlPrefix + (summary.mapName || 'Dapur'))})</span>
           </div>
           <div class="coop-stats-row">
             <div class="coop-stat-box">
@@ -771,9 +772,19 @@ export class HubUI {
       this.dom.resultTableBody.appendChild(tr);
     });
 
+    if (this.dom.btnResultNextLevel) {
+      const canNext = isKitchen && Boolean(summary.hasNextLevel);
+      this.dom.btnResultNextLevel.hidden = !canNext;
+      if (canNext) {
+        const nextLvl = (Number(summary.level) || 1) + 1;
+        this.dom.btnResultNextLevel.textContent = `Level Berikutnya (Lv.${nextLvl})`;
+      }
+      this.dom.btnResultNextLevel.onclick = onNextLevel || null;
+    }
     this.dom.btnResultAgain.onclick = onPlayAgain;
     if (this.dom.btnResultChangeMap) {
       this.dom.btnResultChangeMap.hidden = !hasMapChoice;
+      this.dom.btnResultChangeMap.textContent = isKitchen ? 'Pilih Level' : 'Ganti Peta';
       this.dom.btnResultChangeMap.onclick = onChangeMap || null;
     }
     this.dom.btnResultMenu.textContent = hasMapChoice ? 'Kembali ke Hub' : 'Pilih Game Lain';

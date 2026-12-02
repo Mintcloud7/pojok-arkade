@@ -2384,8 +2384,8 @@ html[data-perf-tier='low'] .game-card.is-highlighted {
 
 .dk-hud-tools {
   position: absolute;
-  bottom: 10px;
-  right: 12px;
+  bottom: 4px;
+  right: 10px;
   z-index: 15;
   display: flex;
   gap: 8px;
@@ -2393,15 +2393,15 @@ html[data-perf-tier='low'] .game-card.is-highlighted {
 }
 
 .dk-btn-guide {
-  min-height: 40px;
-  padding: 6px 14px;
-  border-radius: 10px;
-  border: 2.5px solid #1C2730;
+  min-height: 30px;
+  padding: 3px 11px;
+  border-radius: 8px;
+  border: 2px solid #1C2730;
   background-color: #FFF8E8;
   color: #1C2730;
-  box-shadow: 0 3px 0 #0D1E28;
+  box-shadow: 0 2px 0 #0D1E28;
   font-family: var(--font-display);
-  font-size: 0.9rem;
+  font-size: 0.82rem;
   font-weight: 700;
   cursor: pointer;
 }
@@ -2412,21 +2412,24 @@ html[data-perf-tier='low'] .game-card.is-highlighted {
 
 .dk-live-hint {
   position: absolute;
-  bottom: 10px;
+  bottom: 5px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 14;
-  max-width: min(760px, calc(100vw - 170px));
-  background-color: rgba(18, 42, 54, 0.95);
+  max-width: min(1020px, calc(100vw - 148px));
+  background-color: rgba(18, 42, 54, 0.94);
   color: #FFF8E8;
-  border: 2.5px solid #F4B41A;
-  border-radius: 10px;
-  padding: 6px 14px;
-  font-size: 0.88rem;
+  border: 2px solid #F4B41A;
+  border-radius: 8px;
+  padding: 4px 12px;
+  font-size: 0.82rem;
   font-weight: 800;
   text-align: center;
-  line-height: 1.3;
-  box-shadow: 0 3px 0 rgba(10, 27, 36, 0.65);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 2px 0 rgba(10, 27, 36, 0.65);
   pointer-events: none;
 }
 

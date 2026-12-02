@@ -191,6 +191,10 @@ export class DapurSimulation {
   constructor(mapId, players = [], config = DAPUR_CONFIG) {
     this.cfg = config;
     this.mapDef = DAPUR_MAPS.find((m) => m.id === mapId) || DAPUR_MAPS[0];
+    this.levelDiff = this.mapDef.difficulty || {};
+    this.levelNumber = Number(this.mapDef.level) || Math.max(1, DAPUR_MAPS.findIndex((m) => m.id === this.mapDef.id) + 1);
+    const mapIdx = DAPUR_MAPS.findIndex((m) => m.id === this.mapDef.id);
+    this.hasNextLevel = mapIdx >= 0 && mapIdx < DAPUR_MAPS.length - 1;
     this.cols = this.cfg.grid.cols;
     this.rows = this.cfg.grid.rows;
     this.tileSize = this.cfg.grid.tileSize;
@@ -217,6 +221,28 @@ export class DapurSimulation {
     this._seedInitialOrders();
   }
 
+  _getInitialPlates() {
+    return Math.max(2, Number(this.levelDiff.initialPlates) || this.cfg.timings.initialPlatesCount);
+  }
+
+  _getMaxActiveOrders() {
+    const base = this.cfg.orders.maxActiveByPlayers[this.playerCountKey] || 4;
+    return clamp(base + (Number(this.levelDiff.maxActiveDelta) || 0), 2, 5);
+  }
+
+  _getSpawnIntervalSec() {
+    const base = this.cfg.orders.spawnIntervalByPlayers[this.playerCountKey] || 24;
+    return base * (Number(this.levelDiff.spawnIntervalMult) || 1);
+  }
+
+  _getBurnTimings(doneAt) {
+    const t = this.cfg.timings;
+    const graceMult = Number(this.levelDiff.burnGraceMult) || 1;
+    const warnAt = doneAt + t.warnAfterCookedSec * graceMult;
+    const burnAt = warnAt + t.burnAfterWarnSec * graceMult;
+    return { doneAt, warnAt, burnAt };
+  }
+
   _buildTiles() {
     const ts = this.tileSize;
     this.tiles = [];
@@ -237,7 +263,7 @@ export class DapurSimulation {
           cy: (r + 0.5) * ts,
           crateType: CRATE_BY_CHAR[ch] || null,
           item: ch === 'Q' ? createPotItem() : null,
-          cleanPlates: ch === 'P' ? this.cfg.timings.initialPlatesCount : 0,
+          cleanPlates: ch === 'P' ? this._getInitialPlates() : 0,
           dirtyPlates: 0,
           washProgress: 0
         };
@@ -280,7 +306,8 @@ export class DapurSimulation {
   }
 
   _updateMovingCounterPos(mc, timeSec) {
-    const period = Math.max(2, this.cfg.timings.movingObstaclePeriodSec);
+    const speedMult = Math.max(0.5, Number(this.levelDiff.movingSpeedMult) || 1);
+    const period = Math.max(1.5, this.cfg.timings.movingObstaclePeriodSec / speedMult);
     const pauseFrac = clamp(this.cfg.timings.movingObstaclePauseFrac || 0, 0, 0.4);
     const theta = (timeSec / period) * Math.PI * 2 + mc.phase;
     const raw = 0.5 - 0.5 * Math.cos(theta);
@@ -324,27 +351,42 @@ export class DapurSimulation {
     for (let i = 0; i < count; i += 1) {
       this._spawnOrder(i === 0 ? DAPUR_RECIPES[0].id : null);
     }
-    this.orderSpawnTimer = this.cfg.orders.spawnIntervalByPlayers[this.playerCountKey] || 13;
+    this.orderSpawnTimer = this._getSpawnIntervalSec();
+  }
+
+  _pickWeightedRecipe(lastId) {
+    const pool = DAPUR_RECIPES.filter((r) => r.id !== lastId);
+    const source = pool.length > 0 ? pool : DAPUR_RECIPES;
+    const weights = this.levelDiff.recipeWeights || {};
+    let totalWeight = 0;
+    for (const r of source) {
+      totalWeight += Math.max(1, Number(weights[r.id]) || 1);
+    }
+    let roll = Math.random() * totalWeight;
+    for (const r of source) {
+      roll -= Math.max(1, Number(weights[r.id]) || 1);
+      if (roll <= 0) return r;
+    }
+    return source[source.length - 1];
   }
 
   _spawnOrder(forcedRecipeId = null) {
-    const maxOrders = this.cfg.orders.maxActiveByPlayers[this.playerCountKey] || 4;
+    const maxOrders = this._getMaxActiveOrders();
     if (this.orders.length >= maxOrders) return null;
 
     let recipe = forcedRecipeId
       ? DAPUR_RECIPES.find((r) => r.id === forcedRecipeId)
       : null;
     if (!recipe) {
-      // Avoid flooding identical recipes back-to-back while keeping random variety.
+      // Pilih resep berbobot sesuai level dan hindari resep kembar beruntun.
       const lastId = this.orders.length > 0 ? this.orders[this.orders.length - 1].recipeId : null;
-      const pool = DAPUR_RECIPES.filter((r) => r.id !== lastId);
-      const source = pool.length > 0 ? pool : DAPUR_RECIPES;
-      recipe = source[Math.floor(Math.random() * source.length)];
+      recipe = this._pickWeightedRecipe(lastId);
     }
 
-    const baseLimit = this.cfg.orders.recipeTimeLimitSec[recipe.id] || 48;
+    const baseLimit = this.cfg.orders.recipeTimeLimitSec[recipe.id] || 90;
     const scale = this.cfg.orders.timeLimitScaleByPlayers[this.playerCountKey] || 1;
-    const totalTime = Math.round(baseLimit * scale);
+    const levelTimeMult = Number(this.levelDiff.orderTimeMult) || 1;
+    const totalTime = Math.max(35, Math.round(baseLimit * scale * levelTimeMult));
 
     const order = {
       id: this.nextOrderId,
@@ -749,9 +791,7 @@ export class DapurSimulation {
 
       if (item.kind === 'pot' && (item.state === 'cooking' || item.state === 'cooked')) {
         item.cookTime += dt;
-        const doneAt = t.cookPotSec;
-        const warnAt = doneAt + t.warnAfterCookedSec;
-        const burnAt = warnAt + t.burnAfterWarnSec;
+        const { doneAt, warnAt, burnAt } = this._getBurnTimings(t.cookPotSec);
 
         if (item.cookTime >= burnAt && item.state !== 'burnt') {
           item.state = 'burnt';
@@ -766,9 +806,7 @@ export class DapurSimulation {
         }
       } else if (item.kind === 'ingredient' && item.type === 'meat' && (item.state === 'chopped' || item.state === 'cooked')) {
         item.cookTime += dt;
-        const doneAt = t.cookPanSec;
-        const warnAt = doneAt + t.warnAfterCookedSec;
-        const burnAt = warnAt + t.burnAfterWarnSec;
+        const { doneAt, warnAt, burnAt } = this._getBurnTimings(t.cookPanSec);
 
         if (item.cookTime >= burnAt && item.state !== 'burnt') {
           item.state = 'burnt';
@@ -933,9 +971,9 @@ export class DapurSimulation {
       }
     }
 
-    // Spawn new orders based on player count cadence.
+    // Spawn new orders based on level & player count cadence.
     this.orderSpawnTimer -= dt;
-    const maxOrders = this.cfg.orders.maxActiveByPlayers[this.playerCountKey] || 4;
+    const maxOrders = this._getMaxActiveOrders();
     if (this.orders.length === 0 && this.orderSpawnTimer > this.cfg.orders.emptyRefillDelaySec) {
       this.orderSpawnTimer = this.cfg.orders.emptyRefillDelaySec;
     }
@@ -943,7 +981,7 @@ export class DapurSimulation {
       if (this.orders.length < maxOrders) {
         this._spawnOrder();
       }
-      this.orderSpawnTimer = this.cfg.orders.spawnIntervalByPlayers[this.playerCountKey] || 13;
+      this.orderSpawnTimer = this._getSpawnIntervalSec();
     }
   }
 
@@ -982,6 +1020,8 @@ export class DapurSimulation {
     return {
       mapId: this.mapDef.id,
       mapName: this.mapDef.name,
+      level: this.levelNumber,
+      hasNextLevel: this.hasNextLevel,
       score: this.score,
       stars,
       thresholds,

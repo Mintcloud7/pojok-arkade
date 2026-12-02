@@ -106,6 +106,7 @@ const dom = {
   resultHeadline: document.getElementById('result-headline'),
   resultCoopSummary: document.getElementById('result-coop-summary'),
   resultTableBody: document.getElementById('result-table-body'),
+  btnResultNextLevel: document.getElementById('btn-result-next-level'),
   btnResultAgain: document.getElementById('btn-result-again'),
   btnResultChangeMap: document.getElementById('btn-result-change-map'),
   btnResultMenu: document.getElementById('btn-result-menu'),
@@ -580,7 +581,8 @@ function handleSessionState(s) {
       s,
       () => net.send({ t: 'host_action', action: 'play_again' }),
       () => net.send({ t: 'host_action', action: 'choose_other_game' }),
-      () => net.send({ t: 'host_action', action: 'change_map' })
+      () => net.send({ t: 'host_action', action: 'change_map' }),
+      () => net.send({ t: 'host_action', action: 'next_level' })
     );
   }
 

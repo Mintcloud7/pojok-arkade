@@ -178,9 +178,12 @@ export const DAPUR_CONFIG = {
   },
 
   starThresholdsByMap: {
-    'dapur-terbuka': [60, 145, 240],
-    'dapur-terbelah': [50, 125, 210],
-    'dapur-geser': [45, 115, 195]
+    'dapur-terbuka': [60, 140, 230],
+    'dapur-pulau': [70, 155, 245],
+    'dapur-terbelah': [75, 165, 255],
+    'dapur-geser': [80, 170, 265],
+    'dapur-lorong': [85, 180, 280],
+    'dapur-kilat-pro': [90, 195, 300]
   },
 
   palette: {
@@ -224,10 +227,20 @@ export const DAPUR_CONFIG = {
 export const DAPUR_MAPS = [
   {
     id: 'dapur-terbuka',
+    level: 1,
     name: 'Dapur Terbuka',
-    tag: 'MUDAH',
-    desc: 'Lantai luas tanpa sekat, ideal untuk mulai kompak bersama tim.',
+    tag: 'LV 1 - MUDAH',
+    desc: 'Lantai luas tanpa sekat, pesanan santai, cocok untuk pemanasan tim.',
     accent: '#1F7A3E',
+    difficulty: {
+      orderTimeMult: 1.05,
+      spawnIntervalMult: 1.05,
+      maxActiveDelta: 0,
+      burnGraceMult: 1.1,
+      movingSpeedMult: 1.0,
+      initialPlates: 4,
+      recipeWeights: { salad: 45, soup: 30, burger: 25 }
+    },
     rows: [
       'CLMOKUCBCQQSSC',
       'C............C',
@@ -248,11 +261,56 @@ export const DAPUR_MAPS = [
     ]
   },
   {
+    id: 'dapur-pulau',
+    level: 2,
+    name: 'Dapur Meja Tengah',
+    tag: 'LV 2 - SANTAI',
+    desc: 'Meja pulau & 2 talenan di tengah ruangan untuk estafet bahan lebih rapi.',
+    accent: '#2B7A78',
+    difficulty: {
+      orderTimeMult: 0.96,
+      spawnIntervalMult: 0.95,
+      maxActiveDelta: 0,
+      burnGraceMult: 1.0,
+      movingSpeedMult: 1.0,
+      initialPlates: 4,
+      recipeWeights: { salad: 36, soup: 34, burger: 30 }
+    },
+    rows: [
+      'CLMOKUCBCQQSSC',
+      'C............C',
+      'B............D',
+      'C...CBCCBC...D',
+      'T...CCCCCC...C',
+      'C............R',
+      'B............W',
+      'C............P',
+      'CCCBCCCCCCTCCC'
+    ],
+    movingCounters: [],
+    spawns: [
+      { col: 2.5, row: 2.0 },
+      { col: 11.5, row: 2.0 },
+      { col: 2.5, row: 6.5 },
+      { col: 11.5, row: 6.5 }
+    ]
+  },
+  {
     id: 'dapur-terbelah',
+    level: 3,
     name: 'Dapur Terbelah',
-    tag: 'SEDANG',
+    tag: 'LV 3 - SEDANG',
     desc: 'Terbagi dua sisi dengan satu lorong sempit. Oper bahan lewat meja tengah.',
     accent: '#C97A0C',
+    difficulty: {
+      orderTimeMult: 0.9,
+      spawnIntervalMult: 0.9,
+      maxActiveDelta: 0,
+      burnGraceMult: 0.95,
+      movingSpeedMult: 1.0,
+      initialPlates: 4,
+      recipeWeights: { salad: 30, soup: 36, burger: 34 }
+    },
     rows: [
       'CLMOKUCCQQCSCC',
       'C.....C......C',
@@ -274,10 +332,20 @@ export const DAPUR_MAPS = [
   },
   {
     id: 'dapur-geser',
+    level: 4,
     name: 'Dapur Geser',
-    tag: 'SULIT',
-    desc: 'Dua meja pulau terus bergeser bolak-balik melintasi area dapur.',
-    accent: '#B83B28',
+    tag: 'LV 4 - MENANTANG',
+    desc: 'Dua meja pulau bergeser melintasi dapur, stok piring bersih mulai berkurang.',
+    accent: '#C95B16',
+    difficulty: {
+      orderTimeMult: 0.85,
+      spawnIntervalMult: 0.84,
+      maxActiveDelta: 0,
+      burnGraceMult: 0.9,
+      movingSpeedMult: 1.05,
+      initialPlates: 3,
+      recipeWeights: { salad: 26, soup: 37, burger: 37 }
+    },
     rows: [
       'CLMOKUCBCQQSSC',
       'C............C',
@@ -298,6 +366,81 @@ export const DAPUR_MAPS = [
       { col: 10.5, row: 1.8 },
       { col: 3.5, row: 7.2 },
       { col: 10.5, row: 7.2 }
+    ]
+  },
+  {
+    id: 'dapur-lorong',
+    level: 5,
+    name: 'Dapur Labirin S',
+    tag: 'LV 5 - SULIT',
+    desc: 'Sekat zig-zag, meja geser cepat, pesanan padat & kompor lebih mudah gosong.',
+    accent: '#B83B28',
+    difficulty: {
+      orderTimeMult: 0.78,
+      spawnIntervalMult: 0.78,
+      maxActiveDelta: 1,
+      burnGraceMult: 0.82,
+      movingSpeedMult: 1.25,
+      initialPlates: 3,
+      recipeWeights: { salad: 20, soup: 40, burger: 40 }
+    },
+    rows: [
+      'CLMOKUCBCQQSSC',
+      'C.....C......C',
+      'B.....C......D',
+      'C.....C......D',
+      'T............R',
+      'C.......C....W',
+      'B.......C....P',
+      'C.......C....C',
+      'CCCBCCCCCCTCCC'
+    ],
+    movingCounters: [
+      { id: 's_island', row: 4, minCol: 2, maxCol: 10, widthTiles: 2, phase: 0 }
+    ],
+    spawns: [
+      { col: 3.0, row: 2.5 },
+      { col: 10.5, row: 2.5 },
+      { col: 4.0, row: 6.5 },
+      { col: 11.0, row: 6.5 }
+    ]
+  },
+  {
+    id: 'dapur-kilat-pro',
+    level: 6,
+    name: 'Dapur Grand Master',
+    tag: 'LV 6 - EKSTREM',
+    desc: 'Dapur terpisah total dengan 1 lorong bawah, 2 meja geser cepat & ritme tersibuk.',
+    accent: '#7E22CE',
+    difficulty: {
+      orderTimeMult: 0.72,
+      spawnIntervalMult: 0.72,
+      maxActiveDelta: 1,
+      burnGraceMult: 0.75,
+      movingSpeedMult: 1.45,
+      initialPlates: 3,
+      recipeWeights: { salad: 16, soup: 42, burger: 42 }
+    },
+    rows: [
+      'CLMOKUCBCQQSSC',
+      'C.....C......C',
+      'B.....C......D',
+      'C.....C......D',
+      'T.....C......R',
+      'B.....C......W',
+      'C.....C......P',
+      'C............C',
+      'CCCBCCCCCCTCCC'
+    ],
+    movingCounters: [
+      { id: 'pro_left', row: 3, minCol: 1, maxCol: 4, widthTiles: 2, phase: 0 },
+      { id: 'pro_right', row: 4, minCol: 7, maxCol: 11, widthTiles: 2, phase: Math.PI }
+    ],
+    spawns: [
+      { col: 3.0, row: 1.8 },
+      { col: 10.0, row: 2.0 },
+      { col: 3.0, row: 6.0 },
+      { col: 10.0, row: 6.2 }
     ]
   }
 ];

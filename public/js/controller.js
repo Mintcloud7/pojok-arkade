@@ -267,6 +267,7 @@ const dom = {
   waitTitle: document.getElementById('wait-title'),
   waitDesc: document.getElementById('wait-desc'),
   waitPoints: document.getElementById('wait-points'),
+  btnResNextLevel: document.getElementById('btn-res-next-level'),
   btnResAgain: document.getElementById('btn-res-again'),
   btnResChangeMap: document.getElementById('btn-res-change-map'),
   btnResMenu: document.getElementById('btn-res-menu'),
@@ -789,7 +790,7 @@ function renderSiapView() {
   if ((game.id === 'dapur-kilat' || game.id === 'lantai-lava') && maps.length > 0 && dom.siapMapBox && dom.siapMapGrid) {
     if (dom.siapMapLabel) {
       dom.siapMapLabel.textContent =
-        game.id === 'lantai-lava' ? 'Pilih Peta Ruangan (Kapten)' : 'Pilih Peta Dapur (Kapten)';
+        game.id === 'lantai-lava' ? 'Pilih Peta Ruangan (Kapten)' : 'Pilih Level & Dapur (Kapten)';
     }
     const selectedMapId = s.gameConfig?.mapId || maps[0].id;
     const selectedMapObj = maps.find((m) => m.id === selectedMapId) || maps[0];
@@ -1112,10 +1113,20 @@ function renderWaitView() {
       : `Menunggu ${s.hostName || 'Kapten'} memilih langkah berikutnya...`;
     dom.waitPoints.hidden = false;
 
-    const hasMapChoice = res.gameId === 'dapur-kilat' || res.gameId === 'lantai-lava';
+    const isKitchen = res.gameId === 'dapur-kilat';
+    const hasMapChoice = isKitchen || res.gameId === 'lantai-lava';
+    if (dom.btnResNextLevel) {
+      const canNext = Boolean(ctrl.self.isHost && isKitchen && res.summary?.hasNextLevel);
+      dom.btnResNextLevel.hidden = !canNext;
+      if (canNext) {
+        const nextLvl = (Number(res.summary?.level) || 1) + 1;
+        dom.btnResNextLevel.textContent = `LEVEL BERIKUTNYA (LV.${nextLvl})`;
+      }
+    }
     dom.btnResAgain.hidden = !ctrl.self.isHost;
     if (dom.btnResChangeMap) {
       dom.btnResChangeMap.hidden = !(ctrl.self.isHost && hasMapChoice);
+      dom.btnResChangeMap.textContent = isKitchen ? 'PILIH LEVEL' : 'GANTI PETA';
     }
     dom.btnResMenu.textContent = hasMapChoice ? 'KEMBALI KE HUB' : 'PILIH GAME LAIN';
     dom.btnResMenu.hidden = !ctrl.self.isHost;
@@ -1134,6 +1145,7 @@ function renderWaitView() {
       dom.waitDesc.textContent = 'Kamu akan ikut bermain pada ronde atau game berikutnya.';
     }
     dom.waitPoints.hidden = true;
+    if (dom.btnResNextLevel) dom.btnResNextLevel.hidden = true;
     dom.btnResAgain.hidden = true;
     if (dom.btnResChangeMap) dom.btnResChangeMap.hidden = true;
     dom.btnResMenu.hidden = true;
@@ -2992,6 +3004,11 @@ dom.btnCtrlQuitMenu.addEventListener('click', () => {
   resetQuitConfirmation();
   triggerHaptic([20, 18, 28]);
   sendWs({ t: 'host_action', action: 'choose_other_game' });
+});
+
+dom.btnResNextLevel?.addEventListener('click', () => {
+  triggerHaptic(16);
+  sendWs({ t: 'host_action', action: 'next_level' });
 });
 
 dom.btnResAgain.addEventListener('click', () => {

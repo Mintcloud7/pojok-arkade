@@ -138,13 +138,14 @@ const GAME_CATALOG = [
     unavailableReason: '',
     maps: DAPUR_MAPS.map((m) => ({
       id: m.id,
+      level: m.level,
       name: m.name,
       tag: m.tag,
       desc: m.desc,
       accent: m.accent
     })),
     controlsSummary: 'Joystick kiri untuk bergerak, AMBIL / TARUH untuk mengambil atau merakit, tahan AKSI untuk memotong dan mencuci.',
-    rulesSummary: '2-4 pemain berbagi satu dapur selama 3 menit. Sajikan Salad, Sup, dan Burger tepat waktu, cuci piring kotor, dan cegah masakan gosong.'
+    rulesSummary: '6 level dapur dengan kesulitan meningkat (pesanan lebih cepat, piring terbatas, rintangan sekat & meja geser). Sajikan Salad, Sup, dan Burger tepat waktu.'
   },
   {
     id: 'lantai-lava',
@@ -1020,6 +1021,37 @@ function handleHostAction(room, msg, fromDisplay) {
         session.scene = 'pregame';
       }
       broadcastSessionState(room, prevScene);
+    }
+    return;
+  }
+
+  if (action === 'next_level') {
+    if (session.scene === 'result' && session.selectedGameId === 'dapur-kilat') {
+      purgeOfflineReservedSlots(room);
+      for (const s of room.slots) {
+        if (s) s.ready = false;
+      }
+      session.pausedByDisconnect = [];
+      session.pausedByPlayer = null;
+      const connected = getConnectedPlayers(room);
+      const game = findGameDef('dapur-kilat');
+      const curIdx = DAPUR_MAPS.findIndex((m) => m.id === session.gameConfig?.mapId);
+      const nextMap = curIdx >= 0 && curIdx + 1 < DAPUR_MAPS.length ? DAPUR_MAPS[curIdx + 1] : null;
+      if (!game || connected.length < game.minPlayers) {
+        session.scene = 'menu';
+        session.selectedGameId = null;
+        session.activePlayerIds = [];
+        broadcastSessionState(room, prevScene);
+        return;
+      }
+      session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
+      if (nextMap) {
+        session.gameConfig = { ...(session.gameConfig || {}), mapId: nextMap.id };
+        launchActiveGame(room);
+      } else {
+        session.scene = 'pregame';
+        broadcastSessionState(room, prevScene);
+      }
     }
     return;
   }

@@ -5,6 +5,8 @@ const VIRTUAL_W = DAPUR_CONFIG.grid.cols * DAPUR_CONFIG.grid.tileSize;
 const HUD_TOP_H = DAPUR_CONFIG.grid.hudTopHeight;
 const KITCHEN_H = DAPUR_CONFIG.grid.rows * DAPUR_CONFIG.grid.tileSize;
 const VIRTUAL_H = HUD_TOP_H + KITCHEN_H;
+const SIDE_HUD_W = 240;
+const SIDE_GAP = 8;
 const MAX_POPUPS = 18;
 
 function formatMMSS(sec) {
@@ -189,7 +191,7 @@ class DapurKilatGame {
     const title = document.createElement('h2');
     title.id = 'dk-tut-title';
     title.className = 'dk-tut-title';
-    title.textContent = `Cara Main DAPUR KILAT (${this.sim.mapDef.name})`;
+    title.textContent = `Cara Main DAPUR KILAT (Lv.${this.sim.levelNumber}: ${this.sim.mapDef.name})`;
     const badge = document.createElement('span');
     badge.className = 'dk-tut-pause-badge';
     badge.textContent = 'Waktu Dijeda Selama Panduan Dibuka';
@@ -536,13 +538,15 @@ class DapurKilatGame {
           isCoop: true,
           won: summary.stars >= 1,
           stars: summary.stars,
+          level: summary.level,
+          hasNextLevel: summary.hasNextLevel,
           mapId: summary.mapId,
           mapName: summary.mapName,
           teamScore: summary.score,
           ordersSuccess: summary.ordersSuccess,
           ordersFailed: summary.ordersFailed,
           thresholds: summary.thresholds,
-          headline: `${summary.stars}/3 Bintang - Skor Tim ${summary.score}`,
+          headline: `Lv.${summary.level} (${summary.stars}/3 Bintang) - Skor Tim ${summary.score}`,
           rows
         }
       });
@@ -559,28 +563,176 @@ class DapurKilatGame {
     g.fillStyle = pal.bgOuter;
     g.fillRect(0, 0, this.viewW, this.viewH);
 
-    // Uniform scale so the entire 14x9 kitchen + order bar always fits one screen without scroll.
-    const pad = 8;
-    const scale = Math.min((this.viewW - pad * 2) / VIRTUAL_W, (this.viewH - pad * 2) / VIRTUAL_H);
-    const ox = (this.viewW - VIRTUAL_W * scale) * 0.5;
-    const oy = (this.viewH - VIRTUAL_H * scale) * 0.5;
+    // Gunakan tata letak menyamping pada layar lebar agar area dapur tampil jauh lebih besar.
+    const isWide = (this.viewW / Math.max(1, this.viewH)) >= 1.45;
+    const sceneW = isWide ? (SIDE_HUD_W + SIDE_GAP + VIRTUAL_W) : VIRTUAL_W;
+    const sceneH = isWide ? KITCHEN_H : VIRTUAL_H;
+    const padX = 4;
+    const padTop = 4;
+    const padBottom = 38;
+    const availW = Math.max(200, this.viewW - padX * 2);
+    const availH = Math.max(200, this.viewH - padTop - padBottom);
+    const scale = Math.min(availW / sceneW, availH / sceneH);
+    const ox = padX + (availW - sceneW * scale) * 0.5;
+    const oy = padTop + (availH - sceneH * scale) * 0.5;
 
     g.translate(ox, oy);
     g.scale(scale, scale);
 
-    this._renderOrderHeader(g, now);
+    if (isWide) {
+      this._renderOrderSidebar(g, now);
+      g.translate(SIDE_HUD_W + SIDE_GAP, 0);
+    } else {
+      this._renderOrderHeader(g, now);
+      g.translate(0, HUD_TOP_H);
+    }
 
-    g.save();
-    g.translate(0, HUD_TOP_H);
     this._renderFloorAndRails(g);
     this._renderTargetHighlights(g);
     this._renderStations(g, now);
     this._renderMovingCounters(g, now);
     this._renderChefs(g, now);
     this._renderPopups(g);
-    g.restore();
 
     g.restore();
+  }
+
+  _drawScoreSummary(g, rx, ry, rw, rh, now) {
+    g.fillStyle = '#0D1E28';
+    roundRectPath(g, rx, ry, rw, rh, 9);
+    g.fill();
+    g.strokeStyle = '#577A8D';
+    g.lineWidth = 2;
+    g.stroke();
+
+    const large = rh >= 94;
+    g.textAlign = 'left';
+    g.fillStyle = '#FFD166';
+    g.font = large ? '800 20px sans-serif' : '800 18px sans-serif';
+    g.fillText(`SKOR ${this.sim.score}`, rx + 12, ry + 27);
+
+    const lowTime = this.sim.timeLeft <= 20;
+    g.textAlign = 'right';
+    g.fillStyle = lowTime && Math.floor(now / 300) % 2 === 0 ? '#FF6B6B' : '#FFF8E8';
+    g.font = large ? '800 22px sans-serif' : '800 20px sans-serif';
+    g.fillText(formatMMSS(this.sim.timeLeft), rx + rw - 12, ry + 28);
+
+    g.textAlign = 'left';
+    g.fillStyle = '#86EFAC';
+    g.font = large ? '800 13px sans-serif' : '800 12px sans-serif';
+    g.fillText(`Sukses: ${this.sim.ordersSuccess}`, rx + 12, ry + 54);
+
+    g.textAlign = 'right';
+    g.fillStyle = '#FCA5A5';
+    g.fillText(`Gagal: ${this.sim.ordersFailed}`, rx + rw - 12, ry + 54);
+
+    g.textAlign = 'left';
+    g.fillStyle = '#C7DCE6';
+    g.font = large ? '700 11.5px sans-serif' : '700 11px sans-serif';
+    const tierShort = String(this.sim.mapDef.tag || '').replace(/^LV\s*\d+\s*-\s*/i, '');
+    g.fillText(`Lv.${this.sim.levelNumber}: ${this.sim.mapDef.name} (${tierShort})`, rx + 12, ry + rh - 14, rw - 24);
+  }
+
+  _drawOrderCard(g, ord, cx, cy, cardW, cardH, now) {
+    const pal = DAPUR_CONFIG.palette;
+    const recipe = DAPUR_RECIPES.find((r) => r.id === ord.recipeId) || DAPUR_RECIPES[0];
+    const frac = clampRatio(ord.timeLeft / Math.max(1, ord.totalTime));
+    const urgent = frac <= DAPUR_CONFIG.orders.urgentRatio;
+    const pulseRed = urgent && Math.floor(now / 260) % 2 === 0;
+    const spacious = cardH >= 96;
+
+    g.fillStyle = pulseRed ? '#FFF0F0' : pal.cream;
+    roundRectPath(g, cx, cy, cardW, cardH, 9);
+    g.fill();
+    g.strokeStyle = urgent ? pal.dangerRed : pal.wallFrame;
+    g.lineWidth = urgent ? 3 : 2.5;
+    g.stroke();
+
+    const hdrH = spacious ? 24 : 20;
+    g.fillStyle = recipe.accent;
+    roundRectPath(g, cx + 2, cy + 2, cardW - 4, hdrH, 6);
+    g.fill();
+
+    const hdrBaseY = cy + (spacious ? 18 : 15);
+    g.fillStyle = '#FFFFFF';
+    g.font = spacious ? '800 12.5px sans-serif' : '800 11px sans-serif';
+    g.textAlign = 'left';
+    g.fillText(recipe.shortLabel, cx + 8, hdrBaseY, cardW - 56);
+
+    g.fillStyle = urgent ? '#FFE066' : '#FFF8E8';
+    g.font = spacious ? '800 12px sans-serif' : '800 10.5px sans-serif';
+    g.textAlign = 'right';
+    g.fillText(formatMMSS(ord.timeLeft), cx + cardW - 7, hdrBaseY);
+
+    const steps = Array.isArray(recipe.cardSteps) && recipe.cardSteps.length > 0
+      ? recipe.cardSteps
+      : recipe.tokens;
+    const firstStepY = cy + (spacious ? 41 : 33);
+    const rowStep = spacious ? 15.5 : 13;
+    const dotR = spacious ? 4.8 : 4.2;
+    g.font = spacious ? '800 11.8px sans-serif' : '800 10px sans-serif';
+
+    for (let i = 0; i < steps.length; i += 1) {
+      const sy = firstStepY + i * rowStep;
+      g.fillStyle = steps[i].color;
+      g.beginPath();
+      g.arc(cx + 13, sy - 3.5, dotR, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = pal.ink;
+      g.lineWidth = 1.2;
+      g.stroke();
+
+      g.fillStyle = pal.ink;
+      g.textAlign = 'left';
+      g.fillText(steps[i].label, cx + 22, sy, cardW - 28);
+    }
+
+    const barH = spacious ? 12 : 10;
+    const barY = cy + cardH - barH - (spacious ? 7 : 6);
+    g.fillStyle = '#D5CBB8';
+    roundRectPath(g, cx + 8, barY, cardW - 16, barH, 5);
+    g.fill();
+    const barColor = frac > 0.5 ? pal.okGreen : frac > 0.28 ? pal.warnAmber : pal.dangerRed;
+    g.fillStyle = barColor;
+    roundRectPath(g, cx + 8, barY, Math.max(4, (cardW - 16) * frac), barH, 5);
+    g.fill();
+    g.strokeStyle = pal.ink;
+    g.lineWidth = 1.5;
+    roundRectPath(g, cx + 8, barY, cardW - 16, barH, 5);
+    g.stroke();
+  }
+
+  _renderOrderSidebar(g, now) {
+    const pal = DAPUR_CONFIG.palette;
+    g.fillStyle = pal.hudBarBg;
+    roundRectPath(g, 0, 0, SIDE_HUD_W, KITCHEN_H, 12);
+    g.fill();
+    g.strokeStyle = pal.wallFrame;
+    g.lineWidth = 3;
+    g.stroke();
+
+    this._drawScoreSummary(g, 8, 8, SIDE_HUD_W - 16, 96, now);
+
+    const startY = 112;
+    const availH = KITCHEN_H - startY - 8;
+    const visibleCount = Math.max(1, Math.min(5, this.sim.orders.length));
+    const cardGap = 6;
+    const cardH = Math.min(112, Math.floor((availH - (visibleCount - 1) * cardGap) / visibleCount));
+    const cardW = SIDE_HUD_W - 16;
+
+    if (this.sim.orders.length === 0) {
+      g.fillStyle = '#B8D4E3';
+      g.font = '700 13.5px sans-serif';
+      g.textAlign = 'center';
+      g.fillText('Menyiapkan pesanan...', SIDE_HUD_W * 0.5, startY + 34);
+      return;
+    }
+
+    let cy = startY;
+    for (let i = 0; i < Math.min(5, this.sim.orders.length); i += 1) {
+      this._drawOrderCard(g, this.sim.orders[i], 8, cy, cardW, cardH, now);
+      cy += cardH + cardGap;
+    }
   }
 
   _renderOrderHeader(g, now) {
@@ -592,12 +744,10 @@ class DapurKilatGame {
     g.lineWidth = 3;
     g.stroke();
 
-    // Order cards on the left
     const maxCardAreaW = 668;
     const visibleCount = Math.max(1, Math.min(5, this.sim.orders.length));
     const cardGap = 6;
     const cardW = Math.min(148, Math.floor((maxCardAreaW - 10 - (visibleCount - 1) * cardGap) / visibleCount));
-    const cardH = 92;
     let cx = 10;
 
     if (this.sim.orders.length === 0) {
@@ -609,103 +759,12 @@ class DapurKilatGame {
 
     for (const ord of this.sim.orders) {
       if (cx + cardW > maxCardAreaW) break;
-      const recipe = DAPUR_RECIPES.find((r) => r.id === ord.recipeId) || DAPUR_RECIPES[0];
-      const frac = clampRatio(ord.timeLeft / Math.max(1, ord.totalTime));
-      const urgent = frac <= DAPUR_CONFIG.orders.urgentRatio;
-      const pulseRed = urgent && Math.floor(now / 260) % 2 === 0;
-
-      g.fillStyle = pulseRed ? '#FFF0F0' : pal.cream;
-      roundRectPath(g, cx, 11, cardW, cardH, 9);
-      g.fill();
-      g.strokeStyle = urgent ? pal.dangerRed : pal.wallFrame;
-      g.lineWidth = urgent ? 3 : 2.5;
-      g.stroke();
-
-      // Header strip
-      g.fillStyle = recipe.accent;
-      roundRectPath(g, cx + 2, 13, cardW - 4, 20, 6);
-      g.fill();
-
-      g.fillStyle = '#FFFFFF';
-      g.font = '800 11px sans-serif';
-      g.textAlign = 'left';
-      g.fillText(recipe.shortLabel, cx + 7, 27, cardW - 46);
-
-      g.fillStyle = urgent ? '#FFE066' : '#FFF8E8';
-      g.font = '800 10.5px sans-serif';
-      g.textAlign = 'right';
-      g.fillText(formatMMSS(ord.timeLeft), cx + cardW - 6, 27);
-
-      // Clear step list with colored indicators (no cryptic single letters)
-      const steps = Array.isArray(recipe.cardSteps) && recipe.cardSteps.length > 0
-        ? recipe.cardSteps
-        : recipe.tokens;
-      for (let i = 0; i < steps.length; i += 1) {
-        const sy = 44 + i * 13;
-        g.fillStyle = steps[i].color;
-        g.beginPath();
-        g.arc(cx + 12, sy - 3, 4.2, 0, Math.PI * 2);
-        g.fill();
-        g.strokeStyle = pal.ink;
-        g.lineWidth = 1.2;
-        g.stroke();
-
-        g.fillStyle = pal.ink;
-        g.font = '800 10px sans-serif';
-        g.textAlign = 'left';
-        g.fillText(steps[i].label, cx + 20, sy, cardW - 24);
-      }
-
-      // Countdown progress bar
-      g.fillStyle = '#D5CBB8';
-      roundRectPath(g, cx + 8, 82, cardW - 16, 12, 5);
-      g.fill();
-      const barColor = frac > 0.5 ? pal.okGreen : frac > 0.28 ? pal.warnAmber : pal.dangerRed;
-      g.fillStyle = barColor;
-      roundRectPath(g, cx + 8, 82, Math.max(4, (cardW - 16) * frac), 12, 5);
-      g.fill();
-      g.strokeStyle = pal.ink;
-      g.lineWidth = 1.5;
-      roundRectPath(g, cx + 8, 82, cardW - 16, 12, 5);
-      g.stroke();
-
+      this._drawOrderCard(g, ord, cx, 11, cardW, 92, now);
       cx += cardW + cardGap;
     }
 
-    // Score & round timer summary panel on the right
     const rx = 678;
-    const rw = VIRTUAL_W - rx - 10;
-    g.fillStyle = '#0D1E28';
-    roundRectPath(g, rx, 11, rw, 92, 9);
-    g.fill();
-    g.strokeStyle = '#577A8D';
-    g.lineWidth = 2;
-    g.stroke();
-
-    g.textAlign = 'left';
-    g.fillStyle = '#FFD166';
-    g.font = '800 18px sans-serif';
-    g.fillText(`SKOR ${this.sim.score}`, rx + 12, 36);
-
-    const lowTime = this.sim.timeLeft <= 20;
-    g.textAlign = 'right';
-    g.fillStyle = lowTime && Math.floor(now / 300) % 2 === 0 ? '#FF6B6B' : '#FFF8E8';
-    g.font = '800 20px sans-serif';
-    g.fillText(formatMMSS(this.sim.timeLeft), rx + rw - 12, 37);
-
-    g.textAlign = 'left';
-    g.fillStyle = '#86EFAC';
-    g.font = '800 12px sans-serif';
-    g.fillText(`Sukses: ${this.sim.ordersSuccess}`, rx + 12, 62);
-
-    g.textAlign = 'right';
-    g.fillStyle = '#FCA5A5';
-    g.fillText(`Gagal: ${this.sim.ordersFailed}`, rx + rw - 12, 62);
-
-    g.textAlign = 'left';
-    g.fillStyle = '#C7DCE6';
-    g.font = '700 11px sans-serif';
-    g.fillText(`${this.sim.mapDef.name} (${this.sim.mapDef.tag})`, rx + 12, 86);
+    this._drawScoreSummary(g, rx, 11, VIRTUAL_W - rx - 10, 92, now);
   }
 
   _renderFloorAndRails(g) {
@@ -799,16 +858,16 @@ class DapurKilatGame {
           this._drawCrateTop(g, tile.crateType, cx, cy);
         } else if (ch === 'B') {
           g.fillStyle = pal.boardWood;
-          roundRectPath(g, x + 10, y + 8, ts - 20, ts - 24, 5);
+          roundRectPath(g, x + 8, y + 6, ts - 16, ts - 22, 5);
           g.fill();
           g.strokeStyle = pal.wallFrame;
           g.lineWidth = 2;
           g.stroke();
           // Small cleaver detail
           g.fillStyle = '#9BAAB5';
-          g.fillRect(x + 15, y + 13, 16, 6);
+          g.fillRect(x + 14, y + 11, 18, 7);
           g.fillStyle = '#59371E';
-          g.fillRect(x + 31, y + 14, 8, 4);
+          g.fillRect(x + 32, y + 12, 9, 5);
           this._drawStationTag(g, cx, y + ts - 4, 'POTONG');
         } else if (isStove) {
           const isHeating = Boolean(
@@ -818,79 +877,77 @@ class DapurKilatGame {
           );
           g.fillStyle = pal.stoveBurner;
           g.beginPath();
-          g.arc(cx, cy - 5, 19, 0, Math.PI * 2);
+          g.arc(cx, cy - 6, 20, 0, Math.PI * 2);
           g.fill();
           g.strokeStyle = isHeating ? pal.stoveHot : '#94A3B8';
-          g.lineWidth = isHeating ? 4 : 2.5;
+          g.lineWidth = isHeating ? 4.5 : 2.8;
           g.beginPath();
-          g.arc(cx, cy - 5, 13, 0, Math.PI * 2);
+          g.arc(cx, cy - 6, 14, 0, Math.PI * 2);
           g.stroke();
           // Burner iron cross grate
           g.strokeStyle = '#64748B';
           g.lineWidth = 2;
           g.beginPath();
-          g.moveTo(cx - 12, cy - 5);
-          g.lineTo(cx + 12, cy - 5);
-          g.moveTo(cx, cy - 17);
+          g.moveTo(cx - 13, cy - 6);
+          g.lineTo(cx + 13, cy - 6);
+          g.moveTo(cx, cy - 19);
           g.lineTo(cx, cy + 7);
           g.stroke();
-          g.fillStyle = '#F8FAFC';
-          g.font = '800 9.5px sans-serif';
-          g.textAlign = 'center';
-          g.fillText('KOMPOR', cx, y + ts - 4);
+          this._drawStationTag(g, cx, y + ts - 4, 'KOMPOR');
         } else if (isSink) {
           g.fillStyle = pal.sinkWater;
-          roundRectPath(g, x + 9, y + 10, ts - 18, ts - 22, 6);
+          roundRectPath(g, x + 7, y + 8, ts - 14, ts - 22, 6);
           g.fill();
           g.strokeStyle = pal.wallFrame;
           g.lineWidth = 2;
           g.stroke();
           // Faucet bar
           g.fillStyle = '#E2E8F0';
-          g.fillRect(cx - 4, y + 4, 8, 9);
+          g.fillRect(cx - 4, y + 3, 8, 9);
           if (tile.dirtyPlates > 0) {
-            this._drawPlateStack(g, cx, cy, tile.dirtyPlates, true);
+            this._drawPlateStack(g, cx, cy - 2, tile.dirtyPlates, true);
           }
           if (tile.washProgress > 0 && tile.dirtyPlates > 0) {
-            this._drawProgressBar(g, x + 8, y - 6, ts - 16, tile.washProgress, '#38BDF8');
+            this._drawProgressBar(g, x + 7, y - 7, ts - 14, tile.washProgress, '#38BDF8');
           }
           this._drawStationTag(g, cx, y + ts - 4, tile.dirtyPlates > 0 ? `CUCI ${tile.dirtyPlates}` : 'CUCI');
         } else if (ch === 'P') {
           g.fillStyle = pal.plateRack;
-          roundRectPath(g, x + 8, y + 8, ts - 16, ts - 20, 6);
+          roundRectPath(g, x + 7, y + 6, ts - 14, ts - 20, 6);
           g.fill();
           if (tile.cleanPlates > 0) {
-            this._drawPlateStack(g, cx, cy - 2, tile.cleanPlates, false);
+            this._drawPlateStack(g, cx, cy - 4, tile.cleanPlates, false);
           }
           this._drawStationTag(g, cx, y + ts - 4, `PIRING ${tile.cleanPlates}`);
         } else if (ch === 'R') {
           g.fillStyle = pal.dirtyRack;
-          roundRectPath(g, x + 8, y + 8, ts - 16, ts - 20, 6);
+          roundRectPath(g, x + 7, y + 6, ts - 14, ts - 20, 6);
           g.fill();
           if (tile.dirtyPlates > 0) {
-            this._drawPlateStack(g, cx, cy - 2, tile.dirtyPlates, true);
+            this._drawPlateStack(g, cx, cy - 4, tile.dirtyPlates, true);
           }
           this._drawStationTag(g, cx, y + ts - 4, `KOTOR ${tile.dirtyPlates}`);
         } else if (ch === 'D') {
           g.fillStyle = pal.serveDark;
-          g.fillRect(x + 10, y + 10, ts - 20, ts - 22);
+          roundRectPath(g, x + 8, y + 8, ts - 16, ts - 18, 5);
+          g.fill();
           g.fillStyle = pal.cream;
-          g.font = '800 11px sans-serif';
+          g.font = '800 14px sans-serif';
           g.textAlign = 'center';
-          g.fillText('SAJI', cx, cy + 2);
+          g.fillText('SAJI', cx, cy + 5);
         } else if (ch === 'T') {
           g.fillStyle = '#1E252C';
           g.beginPath();
-          g.arc(cx, cy - 3, 18, 0, Math.PI * 2);
+          g.arc(cx, cy - 5, 19, 0, Math.PI * 2);
           g.fill();
           g.strokeStyle = '#CBD5E1';
-          g.lineWidth = 2;
+          g.lineWidth = 2.2;
           g.stroke();
           this._drawStationTag(g, cx, y + ts - 4, 'BUANG');
         }
 
         if (tile.item) {
-          this._drawItem(g, tile.item, cx, cy - 2, now, true);
+          this._drawItem(g, tile.item, cx, cy - 4, now, true, 1.14);
         }
       }
     }
@@ -911,19 +968,19 @@ class DapurKilatGame {
       g.stroke();
 
       // Arrow trim showing moving island
-      g.fillStyle = 'rgba(255, 248, 232, 0.72)';
-      g.font = '800 11px sans-serif';
+      g.fillStyle = 'rgba(255, 248, 232, 0.82)';
+      g.font = '800 11.5px sans-serif';
       g.textAlign = 'center';
       g.fillText('< MEJA GESER >', mc.cx, mc.y + mc.h - 6);
 
       if (mc.item) {
-        this._drawItem(g, mc.item, mc.cx, mc.cy - 4, now, true);
+        this._drawItem(g, mc.item, mc.cx, mc.cy - 4, now, true, 1.14);
       }
     }
   }
 
   _renderChefs(g, now) {
-    const r = DAPUR_CONFIG.player.radius;
+    const vr = DAPUR_CONFIG.player.radius * 1.15;
     const nowSec = now * 0.001;
     const sorted = [...this.sim.players].sort((a, b) => a.y - b.y);
 
@@ -934,22 +991,22 @@ class DapurKilatGame {
       // Soft floor shadow
       g.fillStyle = 'rgba(18, 30, 38, 0.25)';
       g.beginPath();
-      g.ellipse(0, r * 0.72, r * 0.85, r * 0.42, 0, 0, Math.PI * 2);
+      g.ellipse(0, vr * 0.72, vr * 0.85, vr * 0.42, 0, 0, Math.PI * 2);
       g.fill();
 
       // Hands pointing in facing direction
       const perpX = -p.fy;
       const perpY = p.fx;
-      const hDist = r * 0.88;
-      const hSpread = r * 0.56;
+      const hDist = vr * 0.88;
+      const hSpread = vr * 0.56;
       g.fillStyle = p.connected ? '#FFE1BA' : '#94A3B8';
       g.strokeStyle = '#1C2730';
-      g.lineWidth = 2;
+      g.lineWidth = 2.2;
       for (const side of [-1, 1]) {
         const hx = p.fx * hDist + perpX * hSpread * side;
         const hy = p.fy * hDist + perpY * hSpread * side;
         g.beginPath();
-        g.arc(hx, hy, 5.5, 0, Math.PI * 2);
+        g.arc(hx, hy, 6.2, 0, Math.PI * 2);
         g.fill();
         g.stroke();
       }
@@ -957,35 +1014,35 @@ class DapurKilatGame {
       // Colored chef body
       g.fillStyle = p.connected ? p.color : '#64748B';
       g.strokeStyle = '#1C2730';
-      g.lineWidth = 3;
+      g.lineWidth = 3.2;
       g.beginPath();
-      g.arc(0, 0, r, 0, Math.PI * 2);
+      g.arc(0, 0, vr, 0, Math.PI * 2);
       g.fill();
       g.stroke();
 
       // Simple top-down white chef toque
       g.fillStyle = '#FFFDF8';
       g.strokeStyle = '#1C2730';
-      g.lineWidth = 2;
+      g.lineWidth = 2.2;
       g.beginPath();
-      g.arc(-p.fx * 2, -p.fy * 2 - 1, r * 0.58, 0, Math.PI * 2);
+      g.arc(-p.fx * 2, -p.fy * 2 - 1, vr * 0.56, 0, Math.PI * 2);
       g.fill();
       g.stroke();
 
       // Held item clearly rendered right in front / slightly raised
       if (p.held) {
-        const ix = p.fx * (r + 12);
-        const iy = p.fy * (r + 12) - 4;
-        this._drawItem(g, p.held, ix, iy, now, false);
+        const ix = p.fx * (vr + 12);
+        const iy = p.fy * (vr + 12) - 4;
+        this._drawItem(g, p.held, ix, iy, now, false, 1.22);
       }
 
       // Crisp player name tag above chef
-      const labelY = -r - 14;
-      g.font = '800 12px sans-serif';
+      const labelY = -vr - 13;
+      g.font = '800 13.5px sans-serif';
       const label = `P${p.slot + 1} ${p.name}`;
-      const lw = g.measureText(label).width + 12;
-      g.fillStyle = 'rgba(18, 30, 38, 0.88)';
-      roundRectPath(g, -lw * 0.5, labelY - 12, lw, 17, 6);
+      const lw = g.measureText(label).width + 14;
+      g.fillStyle = 'rgba(18, 30, 38, 0.9)';
+      roundRectPath(g, -lw * 0.5, labelY - 14, lw, 19, 6);
       g.fill();
       g.fillStyle = p.connected ? '#FFF8E8' : '#FCD34D';
       g.textAlign = 'center';
@@ -994,11 +1051,11 @@ class DapurKilatGame {
       if (!p.connected && p.reconnectDeadline > 0) {
         const rem = Math.max(0, Math.ceil(p.reconnectDeadline / 1000 - nowSec));
         g.fillStyle = '#C82834';
-        roundRectPath(g, -38, labelY - 31, 76, 16, 5);
+        roundRectPath(g, -40, labelY - 34, 80, 17, 5);
         g.fill();
         g.fillStyle = '#FFFFFF';
-        g.font = '800 11px sans-serif';
-        g.fillText(`PUTUS ${rem}d`, 0, labelY - 19);
+        g.font = '800 11.5px sans-serif';
+        g.fillText(`PUTUS ${rem}d`, 0, labelY - 21);
       }
 
       g.restore();
@@ -1009,7 +1066,7 @@ class DapurKilatGame {
     for (const pop of this.popups) {
       g.save();
       g.globalAlpha = clampRatio(pop.life / pop.maxLife);
-      g.font = '800 15px sans-serif';
+      g.font = '800 16px sans-serif';
       g.textAlign = 'center';
       g.strokeStyle = '#1C2730';
       g.lineWidth = 4;
@@ -1021,34 +1078,41 @@ class DapurKilatGame {
   }
 
   _drawStationTag(g, cx, y, label) {
-    g.fillStyle = '#101B22';
-    g.font = '800 9.5px sans-serif';
+    g.font = '800 10.5px sans-serif';
+    const textW = g.measureText(label).width;
+    const pillW = Math.min(60, Math.max(36, textW + 10));
+    g.fillStyle = 'rgba(16, 27, 34, 0.88)';
+    roundRectPath(g, cx - pillW * 0.5, y - 11.5, pillW, 14, 4);
+    g.fill();
+    g.fillStyle = '#FFF8E8';
     g.textAlign = 'center';
-    g.fillText(label, cx, y);
+    g.fillText(label, cx, y - 1, 56);
   }
 
   _drawProgressBar(g, x, y, w, progress, color) {
     const pct = clampRatio(progress);
+    const barW = Math.max(w, 48);
+    const bx = x - (barW - w) * 0.5;
     g.fillStyle = '#101B22';
-    roundRectPath(g, x, y, w, 9, 4);
+    roundRectPath(g, bx, y, barW, 11, 5);
     g.fill();
     g.fillStyle = color;
-    roundRectPath(g, x + 1.5, y + 1.5, Math.max(3, (w - 3) * pct), 6, 3);
+    roundRectPath(g, bx + 1.5, y + 1.5, Math.max(4, (barW - 3) * pct), 8, 3.5);
     g.fill();
   }
 
   _drawCrateTop(g, type, cx, cy) {
     const info = DAPUR_INGREDIENTS[type];
     g.fillStyle = '#FFF8E8';
-    roundRectPath(g, cx - 22, cy - 22, 44, 38, 6);
+    roundRectPath(g, cx - 24, cy - 26, 48, 38, 6);
     g.fill();
     g.strokeStyle = '#1C2730';
-    g.lineWidth = 2;
+    g.lineWidth = 2.2;
     g.stroke();
 
-    this._drawIngredientShape(g, type, 'raw', cx, cy - 5, 0.9);
+    this._drawIngredientShape(g, type, 'raw', cx, cy - 7, 1.08);
     if (info) {
-      this._drawStationTag(g, cx, cy + 25, info.shortName.toUpperCase());
+      this._drawStationTag(g, cx, cy + 28, info.shortName.toUpperCase());
     }
   }
 
@@ -1176,12 +1240,12 @@ class DapurKilatGame {
     g.restore();
   }
 
-  _drawItem(g, item, cx, cy, now, onStation) {
+  _drawItem(g, item, cx, cy, now, onStation, itemScale = 1.12) {
     const t = DAPUR_CONFIG.timings;
     if (item.kind === 'ingredient') {
-      this._drawIngredientShape(g, item.type, item.state, cx, cy, 1);
+      this._drawIngredientShape(g, item.type, item.state, cx, cy, itemScale);
       if (onStation && item.state === 'raw' && item.chopProgress > 0 && item.chopProgress < 1) {
-        this._drawProgressBar(g, cx - 22, cy - 28, 44, item.chopProgress, '#22C55E');
+        this._drawProgressBar(g, cx - 24, cy - 30, 48, item.chopProgress, '#22C55E');
       }
       if (onStation && item.type === 'meat' && item.state !== 'raw' && item.cookTime > 0) {
         this._drawCookIndicators(g, cx, cy, item.cookTime, t.cookPanSec, item.warnState, item.state === 'burnt', now);
@@ -1191,11 +1255,15 @@ class DapurKilatGame {
 
     if (item.kind === 'pot') {
       const potCy = cy - 3;
+      g.save();
+      g.translate(cx, potCy);
+      g.scale(itemScale, itemScale);
+
       // Distinct orange-red side handles so pot stands out clearly from dark stoves
       g.fillStyle = '#E85D2A';
       g.strokeStyle = '#1C2730';
       g.lineWidth = 2;
-      roundRectPath(g, cx - 23, potCy - 4, 46, 8, 3);
+      roundRectPath(g, -23, -4, 46, 8, 3);
       g.fill();
       g.stroke();
 
@@ -1204,7 +1272,7 @@ class DapurKilatGame {
       g.strokeStyle = '#1C2730';
       g.lineWidth = 2.5;
       g.beginPath();
-      g.arc(cx, potCy, 16, 0, Math.PI * 2);
+      g.arc(0, 0, 16, 0, Math.PI * 2);
       g.fill();
       g.stroke();
 
@@ -1217,14 +1285,14 @@ class DapurKilatGame {
             ? '#D98245'
             : '#475569';
       g.beginPath();
-      g.arc(cx, potCy, 11.5, 0, Math.PI * 2);
+      g.arc(0, 0, 11.5, 0, Math.PI * 2);
       g.fill();
 
       if (item.ingredients.length === 0 && item.state === 'empty') {
         g.fillStyle = '#FFF8E8';
-        g.font = '800 7.5px sans-serif';
+        g.font = '800 7.2px sans-serif';
         g.textAlign = 'center';
-        g.fillText('PANCI', cx, potCy + 2.5);
+        g.fillText('PANCI', 0, 2.8, 19);
       }
 
       // Ingredient count pills inside pot while filling
@@ -1232,66 +1300,72 @@ class DapurKilatGame {
         const tok = item.ingredients[i];
         g.fillStyle = tok === 'onion_chopped' ? '#D4A5E8' : '#F24E3E';
         g.beginPath();
-        g.arc(cx - 4 + i * 8, potCy, 4, 0, Math.PI * 2);
+        g.arc(-4 + i * 8, 0, 4, 0, Math.PI * 2);
         g.fill();
       }
+      g.restore();
 
       if (onStation && (item.state === 'cooking' || item.state === 'cooked' || item.state === 'burnt')) {
         this._drawCookIndicators(g, cx, potCy, item.cookTime, t.cookPotSec, item.warnState, item.state === 'burnt', now);
       } else if (item.state === 'cooked') {
-        this._drawReadyCheck(g, cx + 14, potCy - 14);
+        this._drawReadyCheck(g, cx + 15, potCy - 15);
       }
       return;
     }
 
     if (item.kind === 'plate') {
+      g.save();
+      g.translate(cx, cy);
+      g.scale(itemScale, itemScale);
+
       g.fillStyle = item.dirty ? '#C7B8A4' : '#FFFFFF';
       g.strokeStyle = item.dirty ? '#5C4B3B' : '#334155';
       g.lineWidth = 2.5;
       g.beginPath();
-      g.arc(cx, cy, 16, 0, Math.PI * 2);
+      g.arc(0, 0, 16, 0, Math.PI * 2);
       g.fill();
       g.stroke();
 
       if (item.dirty) {
         g.fillStyle = '#6E5A46';
         g.beginPath();
-        g.arc(cx - 4, cy - 2, 3.5, 0, Math.PI * 2);
-        g.arc(cx + 4, cy + 4, 3, 0, Math.PI * 2);
+        g.arc(-4, -2, 3.5, 0, Math.PI * 2);
+        g.arc(4, 4, 3, 0, Math.PI * 2);
         g.fill();
+        g.restore();
         return;
       }
 
       if (item.dish === 'soup') {
         g.fillStyle = '#E85D2A';
         g.beginPath();
-        g.arc(cx, cy, 10.5, 0, Math.PI * 2);
+        g.arc(0, 0, 10.5, 0, Math.PI * 2);
         g.fill();
         g.fillStyle = '#FCD34D';
         g.beginPath();
-        g.arc(cx + 2, cy - 2, 2.6, 0, Math.PI * 2);
+        g.arc(2, -2, 2.6, 0, Math.PI * 2);
         g.fill();
       } else if (item.dish === 'salad') {
         g.fillStyle = '#2E8B57';
         g.beginPath();
-        g.arc(cx - 2, cy + 1, 7.5, 0, Math.PI * 2);
+        g.arc(-2, 1, 7.5, 0, Math.PI * 2);
         g.fill();
         g.fillStyle = '#D62828';
         g.beginPath();
-        g.arc(cx + 4, cy - 2, 4.5, 0, Math.PI * 2);
+        g.arc(4, -2, 4.5, 0, Math.PI * 2);
         g.fill();
       } else if (item.dish === 'burger') {
         g.fillStyle = '#E8A849';
         g.beginPath();
-        g.arc(cx, cy + 2, 10, 0, Math.PI * 2);
+        g.arc(0, 2, 10, 0, Math.PI * 2);
         g.fill();
         g.fillStyle = '#8C4327';
-        g.fillRect(cx - 9, cy - 1, 18, 5);
+        g.fillRect(-9, -1, 18, 5);
         g.fillStyle = '#2E8B57';
-        g.fillRect(cx - 8, cy - 4, 16, 3);
+        g.fillRect(-8, -4, 16, 3);
         g.fillStyle = '#E8A849';
         g.beginPath();
-        g.arc(cx, cy - 5, 8.5, Math.PI, 0);
+        g.arc(0, -5, 8.5, Math.PI, 0);
         g.fill();
       } else if (item.ingredients.length > 0) {
         for (let i = 0; i < item.ingredients.length; i += 1) {
@@ -1304,10 +1378,11 @@ class DapurKilatGame {
                 ? '#8C4327'
                 : '#E8A849';
           g.beginPath();
-          g.arc(cx - 4 + i * 5, cy, 5.2, 0, Math.PI * 2);
+          g.arc(-4 + i * 5, 0, 5.2, 0, Math.PI * 2);
           g.fill();
         }
       }
+      g.restore();
     }
   }
 
