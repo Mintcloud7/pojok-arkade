@@ -32,6 +32,7 @@ const HEARTBEAT_MS = 4000;
 const CHAINED_RECONNECT_GRACE_MS = 30000;
 const LAVA_RECONNECT_GRACE_MS = 60000;
 const MAZE_RECONNECT_GRACE_MS = 60000;
+const OCEAN_RECONNECT_GRACE_MS = 60000;
 const VERCEL_RECONNECT_GRACE_MS = 8000;
 const ROOM_EMPTY_TTL_MS = 30000;
 const ROOM_ORPHAN_TTL_MS = 300000;
@@ -65,6 +66,7 @@ const { BARA_TIRTA_LEVELS, BARA_CHAPTERS } = require('./public/js/games/levels.j
 const { DAPUR_MAPS } = require('./public/js/games/dapur-config.js');
 const { LAVA_MAP_OPTIONS } = require('./public/js/games/lava-config.js');
 const { LABIRIN_MAP_OPTIONS } = require('./public/js/games/labirin-config.js');
+const { IKAN_THEME_OPTIONS } = require('./public/js/games/ikan-config.js');
 const BARA_LEVELS = BARA_TIRTA_LEVELS.map((lvl) => ({
   id: lvl.id,
   chapter: lvl.chapter,
@@ -177,6 +179,20 @@ const GAME_CATALOG = [
     maps: LABIRIN_MAP_OPTIONS,
     controlsSummary: 'Joystick kiri untuk bergerak di lorong labirin, tahan SPRINT untuk lari cepat memakai stamina.',
     rulesSummary: '3 ronde (90 dtk/ronde), 3 labirin termasuk pintu satu arah & jalan buntu. Pengejar lama membeku 3 detik saat menangkap. Skor = total detik bukan pengejar.'
+  },
+  {
+    id: 'ikan-makan',
+    name: 'IKAN MAKAN IKAN',
+    tagline: 'Makan ikan lebih kecil agar tumbuh besar di lautan luas, hindari pemangsa dan hiu!',
+    minPlayers: 1,
+    maxPlayers: 4,
+    accent: '#0284C7',
+    controllerLayout: 'ocean',
+    available: true,
+    unavailableReason: '',
+    maps: IKAN_THEME_OPTIONS,
+    controlsSummary: 'Joystick kiri untuk berenang ke segala arah, tekan DASH untuk dorongan cepat menyergap atau menghindar.',
+    rulesSummary: '3 ronde (2 mnt/ronde), 3 tema lautan + batu karang & rumput laut tempat sembunyi. Ukuran terbesar menang ronde + poin ekstra ikan dimakan. Bisa dimainkan 1-4 pemain.'
   }
 ];
 
@@ -776,6 +792,10 @@ function applySelectGame(room, gameId) {
     session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
     session.gameConfig = { mapId: LABIRIN_MAP_OPTIONS[0].id };
     session.scene = 'pregame';
+  } else if (game.id === 'ikan-makan') {
+    session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
+    session.gameConfig = { mapId: IKAN_THEME_OPTIONS[0].id };
+    session.scene = 'pregame';
   } else {
     session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
     const botCount = getDefaultBotCount(game.id, session.activePlayerIds.length);
@@ -1014,6 +1034,13 @@ function handleHostAction(room, msg, fromDisplay) {
         }
         launchActiveGame(room);
         return;
+      } else if (game.id === 'ikan-makan') {
+        session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
+        if (!IKAN_THEME_OPTIONS.some((m) => m.id === session.gameConfig?.mapId)) {
+          session.gameConfig = { mapId: IKAN_THEME_OPTIONS[0].id };
+        }
+        launchActiveGame(room);
+        return;
       } else {
         session.activePlayerIds = connected.slice(0, game.maxPlayers).map((p) => p.id);
         session.gameConfig.botCount = clampBotCount(
@@ -1033,7 +1060,8 @@ function handleHostAction(room, msg, fromDisplay) {
       session.scene === 'result' &&
       (session.selectedGameId === 'dapur-kilat' ||
         session.selectedGameId === 'lantai-lava' ||
-        session.selectedGameId === 'kejar-labirin')
+        session.selectedGameId === 'kejar-labirin' ||
+        session.selectedGameId === 'ikan-makan')
     ) {
       purgeOfflineReservedSlots(room);
       for (const s of room.slots) {
@@ -1290,7 +1318,8 @@ function handleControllerDisconnect(ws) {
     (session.selectedGameId === 'rantai-bersama' ||
       session.selectedGameId === 'dapur-kilat' ||
       session.selectedGameId === 'lantai-lava' ||
-      session.selectedGameId === 'kejar-labirin') &&
+      session.selectedGameId === 'kejar-labirin' ||
+      session.selectedGameId === 'ikan-makan') &&
     (session.scene === 'playing' || session.scene === 'paused') &&
     session.activePlayerIds.includes(slotObj.id);
 
@@ -1319,7 +1348,9 @@ function handleControllerDisconnect(ws) {
       ? LAVA_RECONNECT_GRACE_MS
       : session.selectedGameId === 'kejar-labirin'
         ? MAZE_RECONNECT_GRACE_MS
-        : CHAINED_RECONNECT_GRACE_MS;
+        : session.selectedGameId === 'ikan-makan'
+          ? OCEAN_RECONNECT_GRACE_MS
+          : CHAINED_RECONNECT_GRACE_MS;
     slotObj.reconnectDeadline = Date.now() + graceMs;
     slotObj.reconnectTimer = setTimeout(() => {
       if (room.slots[idx] === slotObj && !slotObj.connected) {
@@ -1493,7 +1524,8 @@ wss.on('connection', (ws, req) => {
         (session.selectedGameId === 'rantai-bersama' ||
           session.selectedGameId === 'dapur-kilat' ||
           session.selectedGameId === 'lantai-lava' ||
-          session.selectedGameId === 'kejar-labirin') &&
+          session.selectedGameId === 'kejar-labirin' ||
+          session.selectedGameId === 'ikan-makan') &&
         (session.scene === 'playing' || session.scene === 'paused');
       const existing = room.slots.find((s) => s && s.id === playerId) ||
         (canReclaimByName && cleanJoinName

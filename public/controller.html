@@ -547,6 +547,46 @@
       </div>
     </section>
 
+    <!-- Layout 5F: Kontroler IKAN MAKAN IKAN -->
+    <section id="view-ocean" class="ctrl-view ctrl-pad oc-layout" aria-label="Kontroler Ikan Makan Ikan" hidden>
+      <div class="arena-telemetry oc-telemetry">
+        <span id="oc-size-pill" class="buff-pill oc-size-pill">18 cm</span>
+        <span id="oc-round-stat" class="hud-stat">R1/3 | 02:00 | 0 pts</span>
+        <span id="oc-status-pill" class="buff-pill oc-status-pill">BERENANG</span>
+      </div>
+
+      <div id="oc-pad-surface" class="pad-surface oc-pad-surface" role="group" aria-label="Kontrol Ikan Makan Ikan">
+        <div id="oc-overlay-banner" class="lv-spectator-banner" role="status" aria-live="polite" hidden>
+          <div class="respawn-card">
+            <span id="oc-overlay-kicker" class="respawn-kicker">TERMAKAN</span>
+            <strong id="oc-overlay-title" class="lv-spec-title">Muncul Kembali...</strong>
+            <span id="oc-overlay-desc" class="muted-text">Tunggu sebentar sebelum kembali berenang.</span>
+          </div>
+        </div>
+
+        <div id="oc-joy-zone" class="joystick-zone" aria-label="Joystick arah berenang">
+          <div id="oc-joy-base" class="joystick-base">
+            <span class="joy-tick joy-n" aria-hidden="true"></span>
+            <span class="joy-tick joy-s" aria-hidden="true"></span>
+            <span class="joy-tick joy-w" aria-hidden="true"></span>
+            <span class="joy-tick joy-e" aria-hidden="true"></span>
+            <div id="oc-joy-knob" class="joystick-knob"></div>
+          </div>
+          <span class="zone-hint">ARAH RENANG</span>
+        </div>
+
+        <div class="oc-action-zone" role="group" aria-label="Tombol dash berenang cepat">
+          <button type="button" id="btn-oc-dash" class="oc-dash-btn" aria-label="Dorongan cepat Dash">
+            <span id="oc-dash-title" class="oc-dash-title">DASH</span>
+            <span id="oc-dash-sub" class="oc-dash-sub">SIAP</span>
+            <span class="oc-dash-track" aria-hidden="true">
+              <span id="oc-dash-fill" class="oc-dash-fill"></span>
+            </span>
+          </button>
+        </div>
+      </div>
+    </section>
+
     <!-- Layout 6: PENYEMANGAT (Penonton Bara & Tirta saat >2 pemain) -->
     <section id="view-cheer" class="ctrl-view" aria-labelledby="cheer-title" hidden>
       <div class="card-panel cheer-panel">

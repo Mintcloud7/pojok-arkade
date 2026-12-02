@@ -146,6 +146,27 @@ export function getGameSvgIllustration(gameId, _accent) {
         <circle cx="72" cy="96" r="5.5" fill="#F59E0B" stroke="#1C2730" stroke-width="1.8"/>
       </svg>`;
   }
+  if (gameId === 'ikan-makan') {
+    return `
+      <svg class="game-art" viewBox="0 0 220 120" fill="none" aria-hidden="true">
+        <rect x="4" y="4" width="212" height="112" rx="10" fill="#0284C7" stroke="#1C2730" stroke-width="3"/>
+        <rect x="4" y="94" width="212" height="22" fill="#D6B88D"/>
+        <circle cx="38" cy="28" r="5" fill="#E0F2FE" fill-opacity="0.7"/>
+        <circle cx="182" cy="24" r="4" fill="#E0F2FE" fill-opacity="0.7"/>
+        <path d="M174 96C166 76 176 62 170 48C184 62 182 80 184 96Z" fill="#22C55E" stroke="#1C2730" stroke-width="1.8"/>
+        <polygon points="62,62 42,46 42,78" fill="#FF5A5F" stroke="#1C2730" stroke-width="2.2"/>
+        <ellipse cx="88" cy="62" rx="28" ry="18" fill="#FF5A5F" stroke="#1C2730" stroke-width="2.4"/>
+        <circle cx="102" cy="57" r="5" fill="#FFFFFF" stroke="#1C2730" stroke-width="1.5"/>
+        <circle cx="104" cy="57" r="2.4" fill="#0F172A"/>
+        <polygon points="140,42 130,34 130,50" fill="#FFD03B" stroke="#1C2730" stroke-width="1.8"/>
+        <ellipse cx="152" cy="42" rx="13" ry="8" fill="#FFD03B" stroke="#1C2730" stroke-width="2"/>
+        <circle cx="159" cy="40" r="2.6" fill="#FFFFFF"/>
+        <circle cx="160" cy="40" r="1.2" fill="#0F172A"/>
+        <polygon points="134,76 125,70 125,82" fill="#4ADE80" stroke="#1C2730" stroke-width="1.6"/>
+        <ellipse cx="144" cy="76" rx="10" ry="6.5" fill="#4ADE80" stroke="#1C2730" stroke-width="1.8"/>
+        <circle cx="149" cy="74" r="2.1" fill="#FFFFFF"/>
+      </svg>`;
+  }
   if (gameId === 'rantai-bersama') {
     return `
       <svg class="game-art" viewBox="0 0 220 120" fill="none" aria-hidden="true">
@@ -579,13 +600,16 @@ export class HubUI {
       }
     }
 
-    // Pilihan peta ruangan / dapur / labirin
+    // Pilihan peta ruangan / dapur / labirin / tema lautan
     const mapWrap = this.dom.pregameMapWrap;
     const mapGrid = this.dom.pregameMapGrid;
     if (mapWrap && mapGrid) {
       const maps = Array.isArray(game.maps) ? game.maps : [];
       const hasMaps =
-        (game.id === 'dapur-kilat' || game.id === 'lantai-lava' || game.id === 'kejar-labirin') &&
+        (game.id === 'dapur-kilat' ||
+          game.id === 'lantai-lava' ||
+          game.id === 'kejar-labirin' ||
+          game.id === 'ikan-makan') &&
         maps.length > 0;
       mapWrap.hidden = !hasMaps;
       if (this.dom.pregameMapLabel) {
@@ -594,7 +618,9 @@ export class HubUI {
             ? 'Pilih Peta Ruangan (Kapten)'
             : game.id === 'kejar-labirin'
               ? 'Pilih Labirin (Kapten)'
-              : 'Pilih Level & Dapur (Kapten)';
+              : game.id === 'ikan-makan'
+                ? 'Pilih Tema Lautan (Kapten)'
+                : 'Pilih Level & Dapur (Kapten)';
       }
       if (!mapWrap.hidden) {
         const selectedMapId = session.gameConfig?.mapId || maps[0].id;
@@ -835,7 +861,8 @@ export class HubUI {
     const coopBox = this.dom.resultCoopSummary;
     const isKitchen = res.gameId === 'dapur-kilat';
     const isMaze = res.gameId === 'kejar-labirin';
-    const hasMapChoice = isKitchen || res.gameId === 'lantai-lava' || isMaze;
+    const isOcean = res.gameId === 'ikan-makan';
+    const hasMapChoice = isKitchen || res.gameId === 'lantai-lava' || isMaze || isOcean;
     if (coopBox) {
       coopBox.hidden = !isKitchen;
       if (isKitchen) {
@@ -908,7 +935,9 @@ export class HubUI {
         ? 'Pilih Level'
         : isMaze
           ? 'Ganti Labirin'
-          : 'Ganti Peta';
+          : isOcean
+            ? 'Ganti Tema Lautan'
+            : 'Ganti Peta';
       this.dom.btnResultChangeMap.onclick = onChangeMap || null;
     }
     this.dom.btnResultMenu.textContent = hasMapChoice ? 'Kembali ke Hub' : 'Pilih Game Lain';

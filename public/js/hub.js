@@ -12,7 +12,8 @@ const GAME_LOADERS = {
   'rantai-bersama': () => import('./games/rantai-bersama.js'),
   'dapur-kilat': () => import('./games/dapur-kilat.js'),
   'lantai-lava': () => import('./games/lantai-lava.js'),
-  'kejar-labirin': () => import('./games/kejar-labirin.js')
+  'kejar-labirin': () => import('./games/kejar-labirin.js'),
+  'ikan-makan': () => import('./games/ikan-makan.js')
 };
 
 const dom = {

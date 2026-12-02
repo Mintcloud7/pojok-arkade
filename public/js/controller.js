@@ -271,6 +271,22 @@ const dom = {
   mzSprintTitle: document.getElementById('mz-sprint-title'),
   mzSprintSub: document.getElementById('mz-sprint-sub'),
   mzStaminaFill: document.getElementById('mz-stamina-fill'),
+  viewOcean: document.getElementById('view-ocean'),
+  ocSizePill: document.getElementById('oc-size-pill'),
+  ocRoundStat: document.getElementById('oc-round-stat'),
+  ocStatusPill: document.getElementById('oc-status-pill'),
+  ocPadSurface: document.getElementById('oc-pad-surface'),
+  ocOverlayBanner: document.getElementById('oc-overlay-banner'),
+  ocOverlayKicker: document.getElementById('oc-overlay-kicker'),
+  ocOverlayTitle: document.getElementById('oc-overlay-title'),
+  ocOverlayDesc: document.getElementById('oc-overlay-desc'),
+  ocJoyZone: document.getElementById('oc-joy-zone'),
+  ocJoyBase: document.getElementById('oc-joy-base'),
+  ocJoyKnob: document.getElementById('oc-joy-knob'),
+  btnOcDash: document.getElementById('btn-oc-dash'),
+  ocDashTitle: document.getElementById('oc-dash-title'),
+  ocDashSub: document.getElementById('oc-dash-sub'),
+  ocDashFill: document.getElementById('oc-dash-fill'),
   viewCheer: document.getElementById('view-cheer'),
   cheerSub: document.getElementById('cheer-sub'),
   cheerGrid: document.getElementById('cheer-grid'),
@@ -373,6 +389,7 @@ function handleGameState(state) {
   else if (ctrl.layout === 'kitchen') renderKitchenHud();
   else if (ctrl.layout === 'lava') renderLavaHud();
   else if (ctrl.layout === 'maze') renderMazeHud();
+  else if (ctrl.layout === 'ocean') renderOceanHud();
 }
 
 const rtcPeer = new ControllerRtcPeer({
@@ -509,6 +526,7 @@ function renderActiveView() {
   if (dom.viewKitchen) dom.viewKitchen.hidden = true;
   if (dom.viewLava) dom.viewLava.hidden = true;
   if (dom.viewMaze) dom.viewMaze.hidden = true;
+  if (dom.viewOcean) dom.viewOcean.hidden = true;
   dom.viewCheer.hidden = true;
   dom.viewWait.hidden = true;
   dom.btnPadPause.hidden = true;
@@ -538,7 +556,8 @@ function renderActiveView() {
     ctrl.layout === 'chained' ||
     ctrl.layout === 'kitchen' ||
     ctrl.layout === 'lava' ||
-    ctrl.layout === 'maze';
+    ctrl.layout === 'maze' ||
+    ctrl.layout === 'ocean';
   if (!isGamePad) {
     ctrl.gameState = null;
     dom.body.dataset.btRole = '';
@@ -604,6 +623,12 @@ function renderActiveView() {
     if (dom.viewMaze) dom.viewMaze.hidden = false;
     dom.btnPadPause.hidden = false;
     renderMazeHud();
+    renderPauseModal();
+  } else if (ctrl.layout === 'ocean') {
+    dom.body.dataset.btRole = '';
+    if (dom.viewOcean) dom.viewOcean.hidden = false;
+    dom.btnPadPause.hidden = false;
+    renderOceanHud();
     renderPauseModal();
   } else if (ctrl.layout === 'penyemangat') {
     dom.viewCheer.hidden = false;
@@ -810,7 +835,10 @@ function renderSiapView() {
 
   const maps = Array.isArray(game.maps) ? game.maps : [];
   if (
-    (game.id === 'dapur-kilat' || game.id === 'lantai-lava' || game.id === 'kejar-labirin') &&
+    (game.id === 'dapur-kilat' ||
+      game.id === 'lantai-lava' ||
+      game.id === 'kejar-labirin' ||
+      game.id === 'ikan-makan') &&
     maps.length > 0 &&
     dom.siapMapBox &&
     dom.siapMapGrid
@@ -821,7 +849,9 @@ function renderSiapView() {
           ? 'Pilih Peta Ruangan (Kapten)'
           : game.id === 'kejar-labirin'
             ? 'Pilih Labirin (Kapten)'
-            : 'Pilih Level & Dapur (Kapten)';
+            : game.id === 'ikan-makan'
+              ? 'Pilih Tema Lautan (Kapten)'
+              : 'Pilih Level & Dapur (Kapten)';
     }
     const selectedMapId = s.gameConfig?.mapId || maps[0].id;
     const selectedMapObj = maps.find((m) => m.id === selectedMapId) || maps[0];
@@ -1146,7 +1176,8 @@ function renderWaitView() {
 
     const isKitchen = res.gameId === 'dapur-kilat';
     const isMaze = res.gameId === 'kejar-labirin';
-    const hasMapChoice = isKitchen || res.gameId === 'lantai-lava' || isMaze;
+    const isOcean = res.gameId === 'ikan-makan';
+    const hasMapChoice = isKitchen || res.gameId === 'lantai-lava' || isMaze || isOcean;
     if (dom.btnResNextLevel) {
       const canNext = Boolean(ctrl.self.isHost && isKitchen && res.summary?.hasNextLevel);
       dom.btnResNextLevel.hidden = !canNext;
@@ -1162,7 +1193,9 @@ function renderWaitView() {
         ? 'PILIH LEVEL'
         : isMaze
           ? 'GANTI LABIRIN'
-          : 'GANTI PETA';
+          : isOcean
+            ? 'GANTI TEMA'
+            : 'GANTI PETA';
     }
     dom.btnResMenu.textContent = hasMapChoice ? 'KEMBALI KE HUB' : 'PILIH GAME LAIN';
     dom.btnResMenu.hidden = !ctrl.self.isHost;
@@ -1404,6 +1437,7 @@ function releaseAllInputs() {
   resetKitchenInputs();
   resetLvInputs();
   resetMazeInputs();
+  resetOceanInputs();
   resetBtRestartButton();
 }
 
@@ -1951,7 +1985,8 @@ window.addEventListener('contextmenu', (e) => {
     ctrl.layout === 'chained' ||
     ctrl.layout === 'kitchen' ||
     ctrl.layout === 'lava' ||
-    ctrl.layout === 'maze'
+    ctrl.layout === 'maze' ||
+    ctrl.layout === 'ocean'
   ) {
     e.preventDefault();
   }
@@ -1967,7 +2002,8 @@ const onPortraitChange = (e) => {
       ctrl.layout === 'chained' ||
       ctrl.layout === 'kitchen' ||
       ctrl.layout === 'lava' ||
-      ctrl.layout === 'maze')
+      ctrl.layout === 'maze' ||
+      ctrl.layout === 'ocean')
   ) {
     releaseAllInputs();
   }
@@ -3175,6 +3211,276 @@ window.addEventListener('mouseup', () => {
     dom.btnMzSprint?.classList.remove('is-pressed');
     mzInputState.sprint = false;
     flushMazeInput(true);
+  }
+});
+
+// Kontroler IKAN MAKAN IKAN (Joystick Virtual + Tombol Dash)
+const OCEAN_ITEM_LABELS = {
+  shield: 'PELINDUNG',
+  speed: 'CEPAT',
+  magnet: 'MAGNET'
+};
+
+const ocInputState = {
+  x: 0,
+  y: 0,
+  dash: false,
+  lastSentX: 0,
+  lastSentY: 0,
+  lastSentDash: false,
+  lastSentTime: 0,
+  pendingTimer: null
+};
+let ocJoyTouchId = null;
+let ocJoyCenterX = 0;
+let ocJoyCenterY = 0;
+let ocJoyMaxRadius = 60;
+let ocMouseJoyActive = false;
+const ocDashTouchIds = new Set();
+
+function renderOceanHud() {
+  const gs = ctrl.gameState || {};
+  const st = gs.status || 'alive';
+  const isOut = st === 'out';
+  const isRespawn = st === 'respawning';
+  const showBanner = isOut || isRespawn;
+
+  if (dom.ocOverlayBanner) {
+    const wasHidden = dom.ocOverlayBanner.hidden;
+    dom.ocOverlayBanner.hidden = !showBanner;
+    if (wasHidden && showBanner) resetOceanInputs();
+    if (isOut) {
+      if (dom.ocOverlayKicker) dom.ocOverlayKicker.textContent = 'KELUAR RONDE INI';
+      if (dom.ocOverlayTitle) dom.ocOverlayTitle.textContent = 'Menunggu Ronde Berikutnya';
+      if (dom.ocOverlayDesc) dom.ocOverlayDesc.textContent = 'Ikanmu kembali berenang saat ronde baru dimulai.';
+    } else if (isRespawn) {
+      if (dom.ocOverlayKicker) dom.ocOverlayKicker.textContent = 'TERMAKAN';
+      if (dom.ocOverlayTitle) dom.ocOverlayTitle.textContent = `Muncul Kembali (${gs.respawnSec || 1}s)`;
+      if (dom.ocOverlayDesc) dom.ocOverlayDesc.textContent = 'Kamu muncul lagi sebagai ikan kecil di spot aman.';
+    }
+  }
+
+  if (dom.ocSizePill) {
+    dom.ocSizePill.textContent = `${Number(gs.sizeCm ?? 18)} cm`;
+  }
+
+  if (dom.ocRoundStat) {
+    const r = Number(gs.roundNum) || 1;
+    const tot = Number(gs.totalRounds) || 3;
+    const secLeft = Math.max(0, Number(gs.timeLeftSec ?? 120));
+    const mm = String(Math.floor(secLeft / 60)).padStart(2, '0');
+    const ss = String(secLeft % 60).padStart(2, '0');
+    const sc = Number(gs.matchScore || 0);
+    dom.ocRoundStat.textContent = `R${r}/${tot} | ${mm}:${ss} | ${sc} pts`;
+  }
+
+  if (dom.ocStatusPill) {
+    dom.ocStatusPill.classList.toggle('is-shield', gs.activeItemType === 'shield');
+    dom.ocStatusPill.classList.toggle('is-weed', Boolean(gs.hiddenInWeed && !gs.activeItemType));
+    dom.ocStatusPill.classList.toggle('is-shark', Boolean(gs.sharkAlert && !gs.activeItemType && !gs.hiddenInWeed));
+    if (gs.activeItemType) {
+      const lbl = OCEAN_ITEM_LABELS[gs.activeItemType] || 'ITEM';
+      dom.ocStatusPill.textContent = gs.activeItemSec > 0 ? `${lbl} ${gs.activeItemSec}s` : lbl;
+    } else if (gs.hiddenInWeed) {
+      dom.ocStatusPill.textContent = 'SEMBUNYI';
+    } else if (gs.sharkAlert) {
+      dom.ocStatusPill.textContent = 'AWAS HIU!';
+    } else {
+      dom.ocStatusPill.textContent = 'BERENANG';
+    }
+  }
+
+  const cd = Number(gs.dashCooldownSec) || 0;
+  const readyPct = Math.max(0, Math.min(100, Math.round((Number(gs.dashReadyRatio ?? 1)) * 100)));
+  if (dom.btnOcDash) dom.btnOcDash.classList.toggle('is-cooling', cd > 0.05);
+  if (dom.ocDashSub) dom.ocDashSub.textContent = cd > 0.05 ? `PULIH ${cd.toFixed(1)}s` : 'SIAP';
+  if (dom.ocDashFill) dom.ocDashFill.style.width = `${readyPct}%`;
+}
+
+function setOceanJoyVisual(nx, ny) {
+  if (!dom.ocJoyKnob) return;
+  const px = nx * ocJoyMaxRadius * 0.72;
+  const py = ny * ocJoyMaxRadius * 0.72;
+  dom.ocJoyKnob.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
+}
+
+function flushOceanInput(forceImmediate = false) {
+  if ((!ctrl.connected && !rtcPeer.isOpen()) || !ctrl.joined || ctrl.layout !== 'ocean') return;
+
+  const qx = quantize(ocInputState.x);
+  const qy = quantize(ocInputState.y);
+  const dash = ocInputState.dash;
+
+  const changed =
+    qx !== ocInputState.lastSentX ||
+    qy !== ocInputState.lastSentY ||
+    dash !== ocInputState.lastSentDash;
+  if (!changed && !forceImmediate) return;
+
+  const now = performance.now();
+  const elapsed = now - ocInputState.lastSentTime;
+  const discreteEdge =
+    dash !== ocInputState.lastSentDash || (qx === 0 && qy === 0);
+
+  if (forceImmediate || discreteEdge || elapsed >= INPUT_MIN_INTERVAL_MS) {
+    if (ocInputState.pendingTimer) {
+      clearTimeout(ocInputState.pendingTimer);
+      ocInputState.pendingTimer = null;
+    }
+    ocInputState.lastSentX = qx;
+    ocInputState.lastSentY = qy;
+    ocInputState.lastSentDash = dash;
+    ocInputState.lastSentTime = now;
+
+    sendRealtimeInput(
+      { t: 'input', layout: 'ocean', input: { x: qx, y: qy, dash } },
+      { discrete: discreteEdge }
+    );
+  } else if (!ocInputState.pendingTimer) {
+    ocInputState.pendingTimer = window.setTimeout(() => {
+      ocInputState.pendingTimer = null;
+      flushOceanInput(true);
+    }, INPUT_MIN_INTERVAL_MS - elapsed);
+  }
+}
+
+function resetOceanInputs() {
+  ocJoyTouchId = null;
+  ocMouseJoyActive = false;
+  ocDashTouchIds.clear();
+  setOceanJoyVisual(0, 0);
+  dom.btnOcDash?.classList.remove('is-pressed');
+  const hadAny = ocInputState.x !== 0 || ocInputState.y !== 0 || ocInputState.dash;
+  ocInputState.x = 0;
+  ocInputState.y = 0;
+  ocInputState.dash = false;
+  if (hadAny) flushOceanInput(true);
+}
+
+function updateOceanJoyPoint(clientX, clientY) {
+  const dx = clientX - ocJoyCenterX;
+  const dy = clientY - ocJoyCenterY;
+  const dist = Math.hypot(dx, dy);
+  let nx = 0;
+  let ny = 0;
+  if (dist > 0) {
+    const norm = Math.min(dist, ocJoyMaxRadius) / ocJoyMaxRadius;
+    if (norm >= JOYSTICK_DEADZONE) {
+      const scaled = (norm - JOYSTICK_DEADZONE) / (1 - JOYSTICK_DEADZONE);
+      nx = (dx / dist) * scaled;
+      ny = (dy / dist) * scaled;
+    }
+  }
+  setOceanJoyVisual(nx, ny);
+  ocInputState.x = nx;
+  ocInputState.y = ny;
+  flushOceanInput(false);
+}
+
+function startOceanJoyAt(clientX, clientY) {
+  if (!dom.ocJoyBase) return;
+  const rect = dom.ocJoyBase.getBoundingClientRect();
+  ocJoyCenterX = rect.left + rect.width * 0.5;
+  ocJoyCenterY = rect.top + rect.height * 0.5;
+  ocJoyMaxRadius = Math.max(40, rect.width * 0.45);
+  updateOceanJoyPoint(clientX, clientY);
+}
+
+function endOceanJoy() {
+  ocJoyTouchId = null;
+  ocMouseJoyActive = false;
+  setOceanJoyVisual(0, 0);
+  ocInputState.x = 0;
+  ocInputState.y = 0;
+  flushOceanInput(true);
+}
+
+if (dom.ocJoyZone) {
+  dom.ocJoyZone.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    requestWakeLock();
+    if (ocJoyTouchId !== null) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    ocJoyTouchId = t.identifier;
+    startOceanJoyAt(t.clientX, t.clientY);
+  }, { passive: false });
+
+  dom.ocJoyZone.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (ocJoyTouchId === null) return;
+    for (const t of e.changedTouches) {
+      if (t.identifier === ocJoyTouchId) {
+        updateOceanJoyPoint(t.clientX, t.clientY);
+        break;
+      }
+    }
+  }, { passive: false });
+
+  const onOcJoyEnd = (e) => {
+    e.preventDefault();
+    if (ocJoyTouchId === null) return;
+    for (const t of e.changedTouches) {
+      if (t.identifier === ocJoyTouchId) {
+        endOceanJoy();
+        break;
+      }
+    }
+  };
+  dom.ocJoyZone.addEventListener('touchend', onOcJoyEnd, { passive: false });
+  dom.ocJoyZone.addEventListener('touchcancel', onOcJoyEnd, { passive: false });
+
+  dom.ocJoyZone.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    requestWakeLock();
+    ocMouseJoyActive = true;
+    startOceanJoyAt(e.clientX, e.clientY);
+  });
+}
+
+if (dom.btnOcDash) {
+  dom.btnOcDash.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    requestWakeLock();
+    for (const t of e.changedTouches) ocDashTouchIds.add(t.identifier);
+    if (!ocInputState.dash) triggerHaptic(14);
+    dom.btnOcDash.classList.add('is-pressed');
+    ocInputState.dash = true;
+    flushOceanInput(true);
+  }, { passive: false });
+
+  const onOcDashEnd = (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) ocDashTouchIds.delete(t.identifier);
+    if (ocDashTouchIds.size === 0) {
+      dom.btnOcDash.classList.remove('is-pressed');
+      ocInputState.dash = false;
+      flushOceanInput(true);
+    }
+  };
+  dom.btnOcDash.addEventListener('touchend', onOcDashEnd, { passive: false });
+  dom.btnOcDash.addEventListener('touchcancel', onOcDashEnd, { passive: false });
+
+  dom.btnOcDash.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    requestWakeLock();
+    if (!ocInputState.dash) triggerHaptic(14);
+    dom.btnOcDash.classList.add('is-pressed');
+    ocInputState.dash = true;
+    flushOceanInput(true);
+  });
+}
+
+window.addEventListener('mousemove', (e) => {
+  if (ocMouseJoyActive) updateOceanJoyPoint(e.clientX, e.clientY);
+});
+
+window.addEventListener('mouseup', () => {
+  if (ocMouseJoyActive) endOceanJoy();
+  if (ocInputState.dash && ocDashTouchIds.size === 0) {
+    dom.btnOcDash?.classList.remove('is-pressed');
+    ocInputState.dash = false;
+    flushOceanInput(true);
   }
 });
 
